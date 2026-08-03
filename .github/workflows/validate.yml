@@ -1,0 +1,55 @@
+name: Validate repository
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Parse PowerShell and validate README coverage
+        shell: powershell
+        run: |
+          $scriptPath = Join-Path $env:GITHUB_WORKSPACE 'Invoke-WinIRCollector.ps1'
+          $tokens = $null
+          $parseErrors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+            $scriptPath,
+            [ref]$tokens,
+            [ref]$parseErrors
+          )
+
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+
+          $parameterNames = @(
+            $ast.ParamBlock.Parameters |
+              ForEach-Object { $_.Name.VariablePath.UserPath }
+          )
+
+          foreach ($readmeName in @('README.md', 'README.zh-CN.md')) {
+            $readmePath = Join-Path $env:GITHUB_WORKSPACE $readmeName
+            $content = [IO.File]::ReadAllText($readmePath)
+
+            foreach ($parameterName in $parameterNames) {
+              $pattern = ('-' + [regex]::Escape($parameterName) + '(?![A-Za-z0-9_])')
+              if ($content -notmatch $pattern) {
+                throw "$readmeName does not document -$parameterName"
+              }
+            }
+          }
+
+          Write-Host "PowerShell parse and README parameter coverage checks passed."

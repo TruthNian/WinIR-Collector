@@ -1,0 +1,8 @@
+# Keep repository text deterministic across Windows and non-Windows contributors.
+* text=auto
+
+*.ps1 text eol=crlf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.txt text eol=lf

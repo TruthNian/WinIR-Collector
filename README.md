@@ -7,6 +7,22 @@
 Main entry point: `Invoke-WinIRCollector.ps1`
 Current version: `0.1.2`
 
+## Project status and open-source readiness
+
+WinIR Collector is currently a private pre-release project. Before it is made
+public, the maintainer will select and add a license, enable an appropriate
+private security-reporting route, and publish a reviewed release.
+
+- Contribution guidance: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security reporting policy: [SECURITY.md](SECURITY.md)
+- Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Version history: [CHANGELOG.md](CHANGELOG.md)
+- Public-release checklist: [docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
+- Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
+
+Never commit real incident evidence, registry hives, event logs, memory dumps,
+credentials, personal data, customer data, or unredacted host identifiers.
+
 ## Purpose
 
 WinIR Collector packages high-value Windows evidence for later analysis on another

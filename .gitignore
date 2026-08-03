@@ -1,0 +1,15 @@
+# Do not accidentally commit collected evidence or temporary collector output.
+.WinIRCollector_Staging/
+ForensicEvidence/
+*.zip
+*.zip.partial
+*.zip.sha256.txt
+*.hiv
+*.evtx
+*.etl
+*.dmp
+
+# Local maintainer state.
+.local/
+Thumbs.db
+.DS_Store

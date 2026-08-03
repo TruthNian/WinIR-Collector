@@ -8,6 +8,19 @@
 
 当前版本：`0.1.2`
 
+## 项目状态与开源准备
+
+WinIR Collector 目前仍是私有预发布项目。正式公开前，维护者需要选定并加入许可证、启用合适的私密安全问题报告渠道，并发布经过复核的版本。
+
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 安全问题报告：[SECURITY.md](SECURITY.md)
+- 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- 版本记录：[CHANGELOG.md](CHANGELOG.md)
+- 公开发布清单：[docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
+- English documentation：[README.md](README.md)
+
+请勿提交真实案件证据、注册表配置单元、事件日志、内存转储、凭据、个人数据、客户数据或未经脱敏的主机标识符。
+
 该脚本用于 Windows 主机的现场响应和便携式取证分诊。它不内置任何恶意 IP、域名、哈希、文件名、服务名或活动专用落地路径，也不执行查杀、隔离、删除持久化、联网解析或样本运行。
 
 ## 设计目标

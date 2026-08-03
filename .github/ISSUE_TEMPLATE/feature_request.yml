@@ -1,0 +1,45 @@
+name: Feature request
+description: Propose a focused improvement to the collector, documentation, or validation.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include real case evidence, credentials, personal data, or
+        unredacted host details. Requests must preserve the acquisition-only
+        design of WinIR Collector.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: The request is for an authorized incident-response or forensic-triage use case.
+          required: true
+        - label: The request does not require malware execution, remediation, scanning, or outbound network access.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: Describe the analyst or operator problem, not just a preferred implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Collection, privacy, and performance impact
+      description: Explain additional evidence scope, sensitive-data exposure, disk use, runtime, or host impact.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

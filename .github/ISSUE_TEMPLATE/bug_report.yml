@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a reproducible defect in the collector or its documentation.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach real evidence, registry hives, event logs, memory dumps,
+        credentials, personal data, customer data, or unredacted host details.
+        For security-sensitive behavior, read SECURITY.md instead of filing a
+        public issue.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety checks
+      options:
+        - label: I used an authorized and sanitized test environment.
+          required: true
+        - label: I removed case data, credentials, and identifying host information.
+          required: true
+        - label: This is not a security vulnerability report.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: WinIR Collector version or commit
+      placeholder: "0.1.2 or 34bf146"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Windows and PowerShell version
+      placeholder: "Windows 11 23H2; Windows PowerShell 5.1"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Sanitized command and configuration
+      description: Remove any real paths, names, identifiers, or indicators.
+      placeholder: powershell.exe -NoProfile -File .\Invoke-WinIRCollector.ps1 -OutputDirectory "E:\ForensicEvidence" -CaseId "LAB-HOST01"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and sanitized error output
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context

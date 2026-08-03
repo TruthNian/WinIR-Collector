@@ -31,6 +31,13 @@ without expanding into remediation or uncontrolled collection.
 4. Record user-visible changes in CHANGELOG.md.
 5. Do not commit generated evidence, staged archives, or live-case artifacts.
 
+## Contributor licensing
+
+Unless a separate written agreement says otherwise, a contribution intentionally
+submitted for inclusion in this repository is provided under the
+[Apache License 2.0](LICENSE). Do not submit material that you do not have the
+right to license under those terms.
+
 ## Validation
 
 The repository workflow parses the PowerShell script and verifies that both

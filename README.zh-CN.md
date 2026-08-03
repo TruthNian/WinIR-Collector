@@ -10,8 +10,10 @@
 
 ## 项目状态与开源准备
 
-WinIR Collector 目前仍是私有预发布项目。正式公开前，维护者需要选定并加入许可证、启用合适的私密安全问题报告渠道，并发布经过复核的版本。
+WinIR Collector 目前仍是私有预发布项目，采用
+[Apache License 2.0](LICENSE)。正式公开前，维护者需要启用合适的私密安全问题报告渠道，并发布经过复核的版本。
 
+- 许可证：[Apache License 2.0](LICENSE)
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 安全问题报告：[SECURITY.md](SECURITY.md)
 - 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)

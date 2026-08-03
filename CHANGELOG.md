@@ -10,6 +10,7 @@ version.
 
 ### Added
 
+- Apache License 2.0 and source-file SPDX identification.
 - English documentation as the default README.
 - Simplified Chinese documentation in README.zh-CN.md.
 - Contribution, security, issue, pull-request, ownership, and validation

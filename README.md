@@ -9,10 +9,12 @@ Current version: `0.1.2`
 
 ## Project status and open-source readiness
 
-WinIR Collector is currently a private pre-release project. Before it is made
-public, the maintainer will select and add a license, enable an appropriate
-private security-reporting route, and publish a reviewed release.
+WinIR Collector is currently a private pre-release project, licensed under the
+[Apache License 2.0](LICENSE). Before it is made public, the maintainer will
+enable an appropriate private security-reporting route and publish a reviewed
+release.
 
+- License: [Apache License 2.0](LICENSE)
 - Contribution guidance: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security reporting policy: [SECURITY.md](SECURITY.md)
 - Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)

@@ -4,9 +4,11 @@ Use this checklist before changing WinIR Collector from private to public.
 
 ## Legal and project identity
 
-- [ ] Select and add an explicit license. Do not publish source as open source
-  without one.
-- [ ] Confirm the copyright holder and contributor licensing expectations.
+- [x] Add the Apache License 2.0 in LICENSE.
+- [ ] Confirm the copyright holder and contributor licensing expectations. The
+  current source-file copyright notice uses the public maintainer name
+  `TruthNian`; replace it before publication if a different legal owner should
+  be identified.
 - [ ] Review the repository name, description, topics, documentation language,
   and maintainer contact details.
 - [ ] Add a release tag and release notes for the intended public version.

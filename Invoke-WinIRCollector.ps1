@@ -1,3 +1,5 @@
+# Copyright 2026 TruthNian
+# SPDX-License-Identifier: Apache-2.0
 #requires -Version 5.1
 <#
 .SYNOPSIS

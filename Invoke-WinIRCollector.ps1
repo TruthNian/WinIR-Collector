@@ -165,7 +165,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec'] = 30
 
-$CollectorVersion = '3.1.2'
+$CollectorVersion = '0.1.2'
 $CollectionStartLocal = Get-Date
 $CollectionStartUtc = $CollectionStartLocal.ToUniversalTime()
 $script:CollectionDeadlineUtc = $CollectionStartUtc.AddMinutes($MaxRuntimeMinutes)

@@ -7,12 +7,23 @@
 Main entry point: `Invoke-WinIRCollector.ps1`
 Current version: `0.1.2`
 
+## Download and install
+
+For a fixed, reviewed version, open [Releases](../../releases) and download
+the versioned asset named `WinIR-Collector-vX.Y.Z.zip`. It contains the
+collector script and the documentation needed for an offline collection. The
+automatically generated **Source code** archives are repository snapshots for
+developers; the versioned ZIP is the recommended package for operators.
+
+After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell.
+Check the SHA-256 value in the release notes before transferring the package to
+an investigation host.
+
 ## Project status and open-source readiness
 
-WinIR Collector is currently a private pre-release project, licensed under the
-[Apache License 2.0](LICENSE). Before it is made public, the maintainer will
-enable an appropriate private security-reporting route and publish a reviewed
-release.
+WinIR Collector is currently a private versioned release, licensed under the
+[Apache License 2.0](LICENSE). The repository remains private while the
+maintainer completes the preparation needed for a future public release.
 
 - License: [Apache License 2.0](LICENSE)
 - Contribution guidance: [CONTRIBUTING.md](CONTRIBUTING.md)

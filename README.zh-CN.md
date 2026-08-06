@@ -8,10 +8,20 @@
 
 当前版本：`0.1.2`
 
+## 下载与安装
+
+如需获取固定且经过复核的版本，请打开 [Releases](../../releases)，下载
+名称类似 `WinIR-Collector-vX.Y.Z.zip` 的版本化压缩包。压缩包包含采集脚本和
+离线采集所需的文档。自动生成的 **Source code** 压缩包是面向开发者的仓库快照；
+普通使用者应优先选择版本化 ZIP。
+
+解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将压缩包传到取证主机
+前，请先核对 Release 说明中的 SHA-256 值。
+
 ## 项目状态与开源准备
 
-WinIR Collector 目前仍是私有预发布项目，采用
-[Apache License 2.0](LICENSE)。正式公开前，维护者需要启用合适的私密安全问题报告渠道，并发布经过复核的版本。
+WinIR Collector 目前是私有的版本化发布，采用
+[Apache License 2.0](LICENSE)。仓库仍保持私有，维护者会继续完成未来公开发布所需的准备工作。
 
 - 许可证：[Apache License 2.0](LICENSE)
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)

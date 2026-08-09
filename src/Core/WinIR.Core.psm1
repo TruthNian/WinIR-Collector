@@ -6,9 +6,7 @@ function ConvertTo-WinIRProcessArgument {
         Encodes one Windows argv element for ProcessStartInfo.Arguments.
 
     .DESCRIPTION
-        Implements the inverse of the CommandLineToArgvW backslash and quote
-        rules. Arguments stay structured until this final compatibility layer
-        because Windows PowerShell 5.1 does not expose ProcessStartInfo.ArgumentList.
+        Implements the inverse of the CommandLineToArgvW backslash and quote rules. Arguments stay structured until this final compatibility layer because Windows PowerShell 5.1 does not expose ProcessStartInfo.ArgumentList.
     #>
     param(
         [AllowNull()]
@@ -48,8 +46,7 @@ function ConvertTo-WinIRProcessArgument {
         [void]$encoded.Append($character)
     }
 
-    # Backslashes immediately before the closing quote must be doubled so the
-    # quote terminates the argument instead of becoming part of it.
+    # Backslashes immediately before the closing quote must be doubled so the quote terminates the argument instead of becoming part of it.
     if ($pendingBackslashes -gt 0) {
         [void]$encoded.Append(('\' * ($pendingBackslashes * 2)))
     }
@@ -176,9 +173,7 @@ function Get-WinIRIndicatorMetadataAggregate {
 function Get-WinIRObjectiveStatus {
     <#
     .DESCRIPTION
-        Aggregates explicit source results. Source states are intentionally more
-        precise than objective states. A required Bounded, Failed, Unavailable,
-        or missing source can never be promoted to Success.
+        Aggregates explicit source results. Source states are intentionally more precise than objective states. A required Bounded, Failed, Unavailable, or missing source can never be promoted to Success.
     #>
     param(
         [object[]]$SourceResults = @(),

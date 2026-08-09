@@ -17,5 +17,4 @@ Describe the problem, the change, and the forensic or operational rationale.
 
 ## Notes for reviewers
 
-List compatibility concerns, changed evidence categories, output-schema changes, or
-follow-up work.
+List compatibility concerns, changed evidence categories, output-schema changes, or follow-up work.

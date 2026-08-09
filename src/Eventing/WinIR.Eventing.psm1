@@ -173,8 +173,7 @@ function Resolve-WinIREventQueryCoverage {
             'Failed'
         }
         elseif ($states -contains 'Bounded') {
-            # A successful fallback does not erase an explicitly uncollected
-            # interval. This intentionally favors truthful incompleteness.
+            # A successful fallback does not erase an explicitly uncollected interval. This intentionally favors truthful incompleteness.
             'Bounded'
         }
         elseif (($states -contains 'Collected') -and ($states -notcontains 'Unavailable')) {

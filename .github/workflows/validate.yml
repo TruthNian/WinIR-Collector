@@ -125,7 +125,7 @@ jobs:
         shell: powershell
         run: |
           $resultPath = Join-Path $env:RUNNER_TEMP ("winir-platform-{0}.json" -f '${{ matrix.os }}')
-          & "$env:GITHUB_WORKSPACE\tools\Test-WinIRPlatform.ps1" -OutputPath $resultPath -RequireAdministrator
+          & "$env:GITHUB_WORKSPACE\tools\Test-WinIRPlatform.ps1" -OutputPath $resultPath -RequireAdministrator -SanitizeForSharing
           if (-not (Test-Path -LiteralPath $resultPath -PathType Leaf)) {
             throw 'Platform smoke result was not written.'
           }

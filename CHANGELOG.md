@@ -81,6 +81,10 @@ version.
   newer, syntax-incompatible Pester version is preinstalled on a CI runner.
 - SSH release verification now streams the exact signed bytes to `ssh-keygen`
   instead of round-tripping them through platform-dependent text encoding.
+- Platform results intended for workflow artifacts now use an explicit sharing
+  mode that omits the computer name, manufacturer, and model.
+- Authenticated publishing now targets a separate `winir-release` Environment
+  and always removes the materialized signing-key file from the runner.
 
 ### Verification
 

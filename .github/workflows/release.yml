@@ -14,6 +14,7 @@ permissions:
 jobs:
   release:
     runs-on: windows-2025
+    environment: winir-release
     steps:
       - name: Check out the signed tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,3 +102,18 @@ jobs:
         run: |
           & gh release create $env:GITHUB_REF_NAME (Get-ChildItem -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'dist') -File | ForEach-Object { $_.FullName }) --verify-tag --generate-notes --title ("WinIR Collector {0}" -f $env:GITHUB_REF_NAME)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Remove protected release signing key
+        if: always()
+        shell: powershell
+        run: |
+          $keyPath = if ([string]::IsNullOrWhiteSpace($env:WINIR_RELEASE_KEY_PATH)) {
+            Join-Path $env:RUNNER_TEMP 'winir-release-signing-key'
+          }
+          else {
+            [string]$env:WINIR_RELEASE_KEY_PATH
+          }
+          if ((-not [string]::IsNullOrWhiteSpace($keyPath)) -and
+              (Test-Path -LiteralPath $keyPath -PathType Leaf)) {
+            Remove-Item -LiteralPath $keyPath -Force
+          }

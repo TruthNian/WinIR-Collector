@@ -15,7 +15,7 @@ v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本�
 [v0.1.3 架构文档](docs/V0.1.3_ARCHITECTURE.md)、
 [工程需求矩阵](docs/V0.1.3_REQUIREMENTS.md)和
 [发布验证指南](docs/RELEASE_VERIFICATION.md)。[验证记录](docs/V0.1.3_VALIDATION.md)
-明确区分本机实际观察结果与尚未运行的外部平台门禁。
+明确区分本机实测、托管验证与尚未运行的授权全平台门禁。
 
 ## 下载与安装
 
@@ -40,6 +40,7 @@ WinIR Collector 目前是私有的版本化发布，采用
 - 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
 - 公开发布清单：[docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
+- 公开发布审计：[docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - English documentation：[README.md](README.md)
 
 请勿提交真实案件证据、注册表配置单元、事件日志、内存转储、凭据、个人数据、客户数据或未经脱敏的主机标识符。

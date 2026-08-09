@@ -1,6 +1,8 @@
 # Open-Source Release Checklist
 
 Use this checklist before changing WinIR Collector from private to public.
+Evidence and unresolved owner decisions are recorded in
+[`V0.1.3_PUBLICATION_AUDIT.md`](V0.1.3_PUBLICATION_AUDIT.md).
 
 ## Legal and project identity
 
@@ -9,21 +11,26 @@ Use this checklist before changing WinIR Collector from private to public.
   current source-file copyright notice uses the public maintainer name
   `TruthNian`; replace it before publication if a different legal owner should
   be identified.
-- [ ] Review the repository name, description, topics, documentation language,
-  and maintainer contact details.
+- [x] Review the repository name, description, topics, license, and bilingual
+  documentation language.
+- [ ] Publish monitored maintainer and confidential conduct-reporting contact
+  details without exposing an unapproved personal address.
 - [ ] Add a release tag and release notes for the intended public version.
 
 ## Security and privacy
 
-- [ ] Review the complete Git history, branches, tags, issues, pull requests,
+- [x] Review the complete Git history, branches, tags, issues, pull requests,
   Actions logs, and releases for secrets, real case data, credentials, internal
   paths, host identifiers, customer information, or evidence artifacts.
-- [ ] Rotate any credential that might have been exposed; deleting a file alone
-  does not remove it from Git history.
+- [x] Run a full-history and hosted-metadata secret scan. No credential candidate
+  requiring rotation was found; deleting a file alone would not remove it from
+  Git history if a future audit finds one.
 - [ ] Enable GitHub private vulnerability reporting before inviting external
   security reports.
-- [ ] Enable repository security features appropriate to the chosen GitHub plan,
-  including secret scanning and push protection where available.
+- [x] Enable Dependabot vulnerability alerts, confirm zero open alerts, keep the
+  default Actions token read-only, and restrict Actions to GitHub-owned actions.
+- [ ] Enable secret scanning and push protection when repository visibility or
+  the chosen GitHub plan makes them available.
 - [x] Verify that .gitignore still blocks generated evidence and temporary
   collection output.
 
@@ -43,7 +50,9 @@ Use this checklist before changing WinIR Collector from private to public.
   issue templates point to monitored, appropriate reporting paths.
 - [ ] Decide whether to enable GitHub Discussions and configure moderation
   ownership before doing so.
-- [ ] Verify issue labels and pull-request review settings.
+- [x] Verify issue labels and issue-template label references.
+- [ ] Enable protected-branch/ruleset review requirements when repository
+  visibility or the chosen GitHub plan makes them available.
 
 ## Publish
 

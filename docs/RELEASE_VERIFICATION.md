@@ -98,7 +98,8 @@ git -c gpg.format=ssh `
 
 不要在测试、构建或验证脚本中输出私钥内容。CI 使用专用、最小权限的发布密钥；若
 密钥需要交互式 passphrase，必须通过受控 agent/签名服务处理，不能把 passphrase
-拼到命令行或日志。当前自动流水线要求可非交互使用的专用 secret key。
+拼到命令行或日志。当前自动流水线要求在受保护的 `winir-release` GitHub Environment
+中配置可非交互使用的 `WINIR_RELEASE_SSH_KEY`，并由 required reviewer 批准部署。
 
 ## 5. 可重复构建的准确含义
 

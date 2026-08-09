@@ -3,7 +3,9 @@
 param(
     [string]$OutputPath = '',
 
-    [switch]$RequireAdministrator
+    [switch]$RequireAdministrator,
+
+    [switch]$SanitizeForSharing
 )
 
 Set-StrictMode -Version 2.0
@@ -15,7 +17,7 @@ Import-Module (Join-Path $repositoryRoot 'src\Capability\WinIR.Capability.psm1')
 Import-Module (Join-Path $repositoryRoot 'src\Collectors\WinIR.Collectors.psm1') -Force
 
 $operatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
-$computerSystem = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+$computerSystem = if ($SanitizeForSharing) { $null } else { Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop }
 $isAdministrator = (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $support = Get-WinIRWindowsSupportDecision `
     -BuildNumber ([int]$operatingSystem.BuildNumber) `
@@ -55,22 +57,28 @@ if (($contracts.Count -eq 0) -or ($plans.Count -ne $contracts.Count) -or
     throw 'Collector contract planning failed the platform smoke invariant.'
 }
 
+$hostResult = [ordered]@{}
+if (-not $SanitizeForSharing) {
+    $hostResult['computerName'] = [string]$env:COMPUTERNAME
+}
+$hostResult['caption'] = [string]$operatingSystem.Caption
+$hostResult['version'] = [string]$operatingSystem.Version
+$hostResult['buildNumber'] = [int]$operatingSystem.BuildNumber
+$hostResult['productType'] = [int]$operatingSystem.ProductType
+if (-not $SanitizeForSharing) {
+    $hostResult['manufacturer'] = [string]$computerSystem.Manufacturer
+    $hostResult['model'] = [string]$computerSystem.Model
+}
+$hostResult['architecture'] = [string]$operatingSystem.OSArchitecture
+$hostResult['powershellVersion'] = [string]$PSVersionTable.PSVersion
+$hostResult['is64BitProcess'] = [Environment]::Is64BitProcess
+$hostResult['isAdministrator'] = $isAdministrator
+
 $result = [ordered]@{
     schemaVersion = '1.0.0'
     observedUtc = [DateTime]::UtcNow.ToString('o')
-    host = [ordered]@{
-        computerName = [string]$env:COMPUTERNAME
-        caption = [string]$operatingSystem.Caption
-        version = [string]$operatingSystem.Version
-        buildNumber = [int]$operatingSystem.BuildNumber
-        productType = [int]$operatingSystem.ProductType
-        manufacturer = [string]$computerSystem.Manufacturer
-        model = [string]$computerSystem.Model
-        architecture = [string]$operatingSystem.OSArchitecture
-        powershellVersion = [string]$PSVersionTable.PSVersion
-        is64BitProcess = [Environment]::Is64BitProcess
-        isAdministrator = $isAdministrator
-    }
+    sanitizedForSharing = [bool]$SanitizeForSharing
+    host = $hostResult
     support = $support
     capabilitySummary = @(
         $capabilities |

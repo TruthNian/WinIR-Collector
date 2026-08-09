@@ -15,8 +15,8 @@ artifacts, and a bounded offline analyzer. See
 [the v0.1.3 architecture](docs/V0.1.3_ARCHITECTURE.md),
 [engineering requirements](docs/V0.1.3_REQUIREMENTS.md), and
 [release verification guide](docs/RELEASE_VERIFICATION.md). The
-[validation record](docs/V0.1.3_VALIDATION.md) separates locally observed
-results from external platform gates that have not yet run.
+[validation record](docs/V0.1.3_VALIDATION.md) separates locally observed and
+hosted validation from the authorized full-platform gates that have not yet run.
 
 ## Download and install
 
@@ -44,6 +44,7 @@ maintainer completes the preparation needed for a future public release.
 - Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Version history: [CHANGELOG.md](CHANGELOG.md)
 - Public-release checklist: [docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
+- Publication audit: [docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
 
 Never commit real incident evidence, registry hives, event logs, memory dumps,

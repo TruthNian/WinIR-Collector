@@ -49,7 +49,7 @@ jobs:
           & "$env:GITHUB_WORKSPACE\tests\Run-Tests.ps1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $resultPath = Join-Path $env:RUNNER_TEMP ("winir-platform-{0}.json" -f '${{ matrix.name }}')
-          & "$env:GITHUB_WORKSPACE\tools\Test-WinIRPlatform.ps1" -OutputPath $resultPath -RequireAdministrator
+          & "$env:GITHUB_WORKSPACE\tools\Test-WinIRPlatform.ps1" -OutputPath $resultPath -RequireAdministrator -SanitizeForSharing
 
       - name: Run single-file collection, verification, analysis, and cleanup smoke
         shell: powershell

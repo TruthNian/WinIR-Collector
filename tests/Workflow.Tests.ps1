@@ -25,8 +25,10 @@ Describe 'GitHub workflow integrity and evidence boundaries' {
         $text | Should Match '(?m)^\s*id-token:\s*write\s*$'
         $text | Should Match '(?m)^\s*attestations:\s*write\s*$'
         $text | Should Match '(?m)^\s*artifact-metadata:\s*write\s*$'
+        $text | Should Match '(?m)^\s*environment:\s*winir-release\s*$'
         $text | Should Match 'actions/attest@[a-f0-9]{40}'
         $text | Should Not Match 'attest-build-provenance@'
+        $text | Should Match '(?s)Remove protected release signing key.*?if:\s*always\(\).*?Remove-Item\s+-LiteralPath\s+\$keyPath'
         foreach ($subject in @('WinIR-Collector-\*\.zip', 'WinIR-Collector-\*\.ps1', 'WinIR-Collector-\*\.provenance\.json', 'SHA256SUMS')) {
             $text | Should Match $subject
         }
@@ -34,6 +36,7 @@ Describe 'GitHub workflow integrity and evidence boundaries' {
 
     It 'keeps authorized lab uploads sanitized and sensitive evidence ephemeral' {
         $text = [IO.File]::ReadAllText((Join-Path $workflowDirectory 'platform-matrix.yml'))
+        $validateText = [IO.File]::ReadAllText((Join-Path $workflowDirectory 'validate.yml'))
         foreach ($label in @('win10', 'win11', 'server2019', 'server2022', 'server2025')) {
             $text | Should Match ("runner: \[[^\]]*{0}[^\]]*\]" -f $label)
         }
@@ -43,6 +46,8 @@ Describe 'GitHub workflow integrity and evidence boundaries' {
         $text | Should Match 'Complete-WinIREndToEndCleanup\.ps1'
         $text | Should Match 'winir-cleanup-\$\{\{ matrix\.name \}\}\.json'
         $text | Should Match 'environment:\s*winir-authorized-lab'
+        $text | Should Match 'Test-WinIRPlatform\.ps1[^\r\n]*-SanitizeForSharing'
+        $validateText | Should Match 'Test-WinIRPlatform\.ps1[^\r\n]*-SanitizeForSharing'
         $text | Should Not Match 'KeepSensitiveEvidence'
         $text | Should Not Match '(?im)^\s*path:.*\.(zip|evtx|reg|dmp)\s*$'
     }

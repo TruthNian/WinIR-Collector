@@ -79,6 +79,16 @@ uses an `always()` recovery step and
 registration after cancellation; a marker mismatch deliberately preserves the
 directory for manual review instead of broadening deletion.
 
+Any platform result uploaded outside the dedicated lab must be generated with
+`Test-WinIRPlatform.ps1 -SanitizeForSharing`. That mode deliberately omits the
+computer name, manufacturer, and model while retaining the operating-system,
+PowerShell, capability, and collector-planning evidence required for review.
+
+Authenticated publishing must use the separate `winir-release` GitHub
+Environment with required reviewers and an environment-scoped
+`WINIR_RELEASE_SSH_KEY`. Do not place the release key in a pull-request workflow
+or expose it to an untrusted ref.
+
 Protocol or schema changes must update `schemas/COMPATIBILITY.md`, fixtures,
 verifier behavior, both README files, the changelog, and the release requirements
 matrix. A generated artifact or parser-only check is not behavioral evidence.

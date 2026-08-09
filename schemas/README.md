@@ -22,17 +22,6 @@ The schemas in this directory define the v1 machine-readable protocol.
 
 The separation is intentional. A file inside an archive cannot truthfully claim that the archive containing it has already been validated. The external receipt binds the verified ZIP hash to the final outcome.
 
-The verifier supports exactly the protocol versions declared in
-`protocol-compatibility-v1.json`; malformed, legacy, and future major/minor
-versions are rejected rather than guessed. Breaking changes require a protocol
-major-version change. Additive compatible fields require a minor-version change
-and must remain optional where the schema allows extension. Migration and
-deprecation rules are documented in [COMPATIBILITY.md](COMPATIBILITY.md).
+The verifier supports exactly the protocol versions declared in `protocol-compatibility-v1.json`; malformed, legacy, and future major/minor versions are rejected rather than guessed. Breaking changes require a protocol major-version change. Additive compatible fields require a minor-version change and must remain optional where the schema allows extension. Migration and deprecation rules are documented in [COMPATIBILITY.md](COMPATIBILITY.md).
 
-The independent verifier treats the schemas installed beside its authenticated
-module as the trusted interpretation contract. It validates JSON types,
-constants, enumerations, required/additional properties, numeric/string/array
-bounds, date-times, uniqueness, and local `$ref` targets before cross-document
-reconciliation. Every schema copy embedded in an evidence ZIP must also be
-byte-identical to that trusted local copy. A package cannot replace its embedded
-schema, recompute its own catalog and receipt, and thereby redefine validation.
+The independent verifier treats the schemas installed beside its authenticated module as the trusted interpretation contract. It validates JSON types, constants, enumerations, required/additional properties, numeric/string/array bounds, date-times, uniqueness, and local `$ref` targets before cross-document reconciliation. Every schema copy embedded in an evidence ZIP must also be byte-identical to that trusted local copy. A package cannot replace its embedded schema, recompute its own catalog and receipt, and thereby redefine validation.

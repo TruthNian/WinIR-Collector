@@ -7,10 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do not attach real evidence, registry hives, event logs, memory dumps,
-        credentials, personal data, customer data, or unredacted host details.
-        For security-sensitive behavior, read SECURITY.md instead of filing a
-        public issue.
+        Do not attach real evidence, registry hives, event logs, memory dumps, credentials, personal data, customer data, or unredacted host details. For security-sensitive behavior, read SECURITY.md instead of filing a public issue.
   - type: checkboxes
     id: safety
     attributes:

@@ -6,9 +6,7 @@
     WinIR Collector: Windows live-response and forensic triage collector.
 
 .DESCRIPTION
-    Collects volatile state, high-value Windows logs, execution and persistence
-    artifacts, browser download history, optional messaging-client delivery
-    traces, and recent suspicious files for offline analysis.
+    Collects volatile state, high-value Windows logs, execution and persistence artifacts, browser download history, optional messaging-client delivery traces, and recent suspicious files for offline analysis.
 
     Design constraints:
       * No intentional remote connection, network scan, or indicator resolution.
@@ -19,15 +17,10 @@
       * All copied files are hashed and recorded in a manifest.
       * Oversized, inaccessible, duplicate, and failed artifacts are recorded.
 
-    This is a live-triage collector, not a substitute for a forensic disk image.
-    It intentionally does not acquire physical memory, pagefile.sys, hiberfil.sys,
-    full PST/OST mailboxes, $MFT, or the full USN journal because those artifacts
-    commonly exceed the portable collection limits.
+    This is a live-triage collector, not a substitute for a forensic disk image. It intentionally does not acquire physical memory, pagefile.sys, hiberfil.sys, full PST/OST mailboxes, $MFT, or the full USN journal because those artifacts commonly exceed the portable collection limits.
 
 .PARAMETER OutputDirectory
-    Required directory on a local or removable evidence drive. Both staging and
-    the final ZIP are written there to avoid large writes to the examined system
-    volume. UNC paths, mapped drives, and reparse-point directories are rejected.
+    Required directory on a local or removable evidence drive. Both staging and the final ZIP are written there to avoid large writes to the examined system volume. UNC paths, mapped drives, and reparse-point directories are rejected.
 
 .PARAMETER CaseId
     Short case identifier used in package names. Default: WinIR.
@@ -36,123 +29,85 @@
     Lookback window for event-log exports and recent-file collection.
 
 .PARAMETER MaxFileMB
-    Maximum size of any individual evidence file. Default: 512 MiB. This retains
-    common SOFTWARE hives and large browser/WebCache databases while remaining
-    practical for external-drive acquisition. Values above 512 are rejected;
-    larger sources are recorded for a separate targeted acquisition.
+    Maximum size of any individual evidence file. Default: 512 MiB. This retains common SOFTWARE hives and large browser/WebCache databases while remaining practical for external-drive acquisition. Values above 512 are rejected; larger sources are recorded for a separate targeted acquisition.
 
 .PARAMETER MaxTotalMB
-    Maximum uncompressed staging size. Default: 6144 MiB. FAT/FAT32 output
-    requires an explicitly reduced value between 2048 and 3072 MiB so that the
-    final ZIP remains safely below the 4 GiB single-file limit.
+    Maximum uncompressed staging size. Default: 6144 MiB. FAT/FAT32 output requires an explicitly reduced value between 2048 and 3072 MiB so that the final ZIP remains safely below the 4 GiB single-file limit.
 
 .PARAMETER IncludeSensitiveRegistryHives
-    Also save the SAM and SECURITY registry hives. These contain sensitive
-    credential-related material and should only be used when required.
+    Also save the SAM and SECURITY registry hives. These contain sensitive credential-related material and should only be used when required.
 
 .PARAMETER IncludeMessagingArtifacts
-    Also scan supported messaging-client roots for recent delivery candidates,
-    logs, and bounded directory metadata. This application-specific layer is
-    disabled by default to avoid unnecessary collection on unrelated incidents.
+    Also scan supported messaging-client roots for recent delivery candidates, logs, and bounded directory metadata. This application-specific layer is disabled by default to avoid unnecessary collection on unrelated incidents.
 
 .PARAMETER IncludeSensitiveMessagingData
-    Also collect selected supported messaging-client database files. These can
-    contain private message content or tokens. This switch implicitly enables
-    IncludeMessagingArtifacts.
+    Also collect selected supported messaging-client database files. These can contain private message content or tokens. This switch implicitly enables IncludeMessagingArtifacts.
 
 .PARAMETER MaxRuntimeMinutes
-    Best-effort acquisition runtime budget. Bounded enumerators and native child
-    processes stop at the deadline. A blocked in-process Windows provider, file
-    read, hashing, ZIP creation, or ZIP verification can extend wall-clock time.
+    Best-effort acquisition runtime budget. Bounded enumerators and native child processes stop at the deadline. A blocked in-process Windows provider, file read, hashing, ZIP creation, or ZIP verification can extend wall-clock time.
 
 .PARAMETER Indicator
-    Optional operator-supplied indicator value or array. Supported values include
-    IP addresses, IP:port endpoints, domains, URLs, SHA-256 values, and exact
-    file names. Values are matched locally and are never resolved or contacted.
+    Optional operator-supplied indicator value or array. Supported values include IP addresses, IP:port endpoints, domains, URLs, SHA-256 values, and exact file names. Values are matched locally and are never resolved or contacted.
 
 .PARAMETER IndicatorFile
-    Optional local CSV or text file containing case indicators. CSV files may
-    contain Type, Value, Role, Confidence, and Context columns. Role distinguishes
-    malicious, honeypot, watch, allowlist, and benign observations. Text files
-    contain one watch-role value per line and support comments beginning with #.
+    Optional local CSV or text file containing case indicators. CSV files may contain Type, Value, Role, Confidence, and Context columns. Role distinguishes malicious, honeypot, watch, allowlist, and benign observations. Text files contain one watch-role value per line and support comments beginning with #.
 
 .PARAMETER DisableVssFallback
-    Disable the on-demand Volume Shadow Copy fallback for locked local files.
-    By default the collector creates a temporary shadow copy only after normal
-    shared-read and ESE copy methods fail, then removes collector-created shadows.
+    Disable the on-demand Volume Shadow Copy fallback for locked local files. By default the collector creates a temporary shadow copy only after normal shared-read and ESE copy methods fail, then removes collector-created shadows.
 
 .PARAMETER KeepStaging
     Keep the local staging directory after a successful ZIP creation.
 
 .PARAMETER ResumeFrom
-    Resume an interrupted acquisition from an explicitly selected WinIR staging
-    directory. The committed checkpoint is configuration-bound; uncommitted
-    files and writer tails are rolled back before the interrupted stage reruns.
+    Resume an interrupted acquisition from an explicitly selected WinIR staging directory. The committed checkpoint is configuration-bound; uncommitted files and writer tails are rolled back before the interrupted stage reruns.
 
 .PARAMETER AllowSystemVolumeOutput
-    Explicitly allow staging/output on the examined Windows system volume. This
-    enables a reduced-impact mode capped at 2048 MiB and disables optional
-    messaging collection unless AllowHighImpactSystemVolumeCollection is also set.
+    Explicitly allow staging/output on the examined Windows system volume. This enables a reduced-impact mode capped at 2048 MiB and disables optional messaging collection unless AllowHighImpactSystemVolumeCollection is also set.
 
 .PARAMETER AllowHighImpactSystemVolumeCollection
-    Permit explicitly requested messaging collection and the configured total
-    budget when output is on the examined Windows system volume. This creates
-    substantially more forensic pollution and should be an emergency-only option.
+    Permit explicitly requested messaging collection and the configured total budget when output is on the examined Windows system volume. This creates substantially more forensic pollution and should be an emergency-only option.
 
 .PARAMETER ReceiptSigningCertificateThumbprint
-    Optional SHA-1 thumbprint of a certificate with a private key used to create
-    a detached CMS signature for the authoritative external final receipt.
+    Optional SHA-1 thumbprint of a certificate with a private key used to create a detached CMS signature for the authoritative external final receipt.
 
 .PARAMETER ReceiptSigningCertificateStoreLocation
-    Certificate-store location used with ReceiptSigningCertificateThumbprint.
-    CurrentUser is the default; LocalMachine is also supported.
+    Certificate-store location used with ReceiptSigningCertificateThumbprint. CurrentUser is the default; LocalMachine is also supported.
 
 .PARAMETER CollectionProfile
-    Versioned Quick, Standard, or Deep acquisition profile. The profile controls
-    event queries, optional execution context, platform expansion, candidate
-    enumeration, and protected candidate-copy budgets.
+    Versioned Quick, Standard, or Deep acquisition profile. The profile controls event queries, optional execution context, platform expansion, candidate enumeration, and protected candidate-copy budgets.
 
 .PARAMETER CandidatePolicyPath
     Optional local path to a custom version-1 candidate-ranking policy.
 
 .PARAMETER CandidatePolicySignaturePath
-    Detached CMS signature for CandidatePolicyPath. Custom policies are rejected
-    unless the signature validates to an explicitly pinned signer or the unsafe
-    emergency exception AllowUnsignedCustomPolicy is supplied.
+    Detached CMS signature for CandidatePolicyPath. Custom policies are rejected unless the signature validates to an explicitly pinned signer or the unsafe emergency exception AllowUnsignedCustomPolicy is supplied.
 
 .PARAMETER TrustedPolicySignerThumbprint
-    One or more explicitly trusted certificate thumbprints for custom candidate,
-    sensitive-data, and event-profile policy signatures.
+    One or more explicitly trusted certificate thumbprints for custom candidate, sensitive-data, and event-profile policy signatures.
 
 .PARAMETER TrustedPolicySignerCertificatePath
-    One or more local certificate files used as explicit signer pins for custom
-    policy signature validation.
+    One or more local certificate files used as explicit signer pins for custom policy signature validation.
 
 .PARAMETER AllowUnsignedCustomPolicy
-    Explicit emergency exception allowing an unsigned custom candidate policy.
-    The exception is recorded in package metadata.
+    Explicit emergency exception allowing an unsigned custom candidate policy. The exception is recorded in package metadata.
 
 .PARAMETER SensitiveDataPolicyPath
-    Optional local path to a custom policy governing user, application, data
-    class, and lookback scope for privacy-sensitive evidence.
+    Optional local path to a custom policy governing user, application, data class, and lookback scope for privacy-sensitive evidence.
 
 .PARAMETER SensitiveDataPolicySignaturePath
     Detached CMS signature for SensitiveDataPolicyPath.
 
 .PARAMETER AllowUnsignedSensitiveDataPolicy
-    Explicit emergency exception allowing an unsigned custom sensitive-data
-    policy. The exception is recorded and does not expand denied policy scopes.
+    Explicit emergency exception allowing an unsigned custom sensitive-data policy. The exception is recorded and does not expand denied policy scopes.
 
 .PARAMETER EventProfilePath
-    Optional local path to a version-1 event-query profile for Quick, Standard,
-    or Deep collection.
+    Optional local path to a version-1 event-query profile for Quick, Standard, or Deep collection.
 
 .PARAMETER EventProfileSignaturePath
     Detached CMS signature for EventProfilePath.
 
 .PARAMETER AllowUnsignedEventProfile
-    Explicit emergency exception allowing an unsigned custom event profile. The
-    exception is recorded in package metadata.
+    Explicit emergency exception allowing an unsigned custom event profile. The exception is recorded in package metadata.
 
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -CaseId IR-20260729-H01
@@ -161,10 +116,7 @@
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -CaseId IR-20260729-H01 -Indicator 203.0.113.10 -KeepStaging
 
 .NOTES
-    Run from an elevated Administrator PowerShell prompt.
-    Do not run antivirus scans, install EDR, reboot, or clean the host first.
-    The resulting package contains sensitive host and user metadata. Encrypt and
-    control access to it during transport and analysis.
+    Run from an elevated Administrator PowerShell prompt. Do not run antivirus scans, install EDR, reboot, or clean the host first. The resulting package contains sensitive host and user metadata. Encrypt and control access to it during transport and analysis.
 #>
 
 [CmdletBinding()]
@@ -529,9 +481,7 @@ function Test-LocalEvidencePath {
                 return $false
             }
             else {
-                # Once a path component is missing, all remaining components are
-                # necessarily a not-yet-created tail. Existing ancestors have
-                # already been checked for reparse points.
+                # Once a path component is missing, all remaining components are necessarily a not-yet-created tail. Existing ancestors have already been checked for reparse points.
                 break
             }
         }
@@ -1168,8 +1118,7 @@ function Restore-CollectionCheckpointState {
         $script:CompletedStageNames[[string]$stageName] = $true
     }
     $script:CheckpointSequence = [int]$Checkpoint.sequence
-    # A checkpoint may describe a prior live VSS object, but CIM instances are
-    # process-bound. Resume cleanup handles ledger-owned snapshots explicitly.
+    # A checkpoint may describe a prior live VSS object, but CIM instances are process-bound. Resume cleanup handles ledger-owned snapshots explicitly.
     $script:ShadowCopies = @{}
     $script:WriterTruncated = @{}
 }
@@ -2414,8 +2363,7 @@ function Copy-ForensicFile {
             Write-SkippedArtifact $Category $SourcePath 0 'Overall runtime budget reached before file copy' -MarksPartial:$marksPartial
             return $null
         }
-        # Preserve the original name in the manifest, but make executable content
-        # harder to launch accidentally on the analysis workstation.
+        # Preserve the original name in the manifest, but make executable content harder to launch accidentally on the analysis workstation.
         if (($DestinationRelativePath -notmatch '(?i)\.evidence$') -and
             ($DestinationRelativePath -match '(?i)\.(exe|dll|sys|scr|com|pif|cpl|msi|msp|msix|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|url|jar|zip|rar|7z|iso|img|pdf|doc|docx|docm|xls|xlsx|xlsm|xlam|ppt|pptx|pptm|html|htm|chm|rtf|one|onepkg|svg|xps|appref-ms|settingcontent-ms|ahk|py|pyc)$')) {
             $DestinationRelativePath += '.evidence'
@@ -2449,9 +2397,7 @@ function Copy-ForensicFile {
             return $null
         }
 
-        # For an artifact set, all byte and metadata reads are intentionally
-        # anchored to one snapshot path. The live path remains only the label
-        # and a post-copy divergence signal.
+        # For an artifact set, all byte and metadata reads are intentionally anchored to one snapshot path. The live path remains only the label and a post-copy divergence signal.
         $sourceItem = Get-Item -LiteralPath $copyInputPath -Force
         $sourceProvenance = Get-WinIRFileProvenance -Path $copyInputPath
         if (($sourceItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
@@ -4714,9 +4660,7 @@ function Get-IndicatorTypeFromValue {
     if ($candidate -match '^[^\\/:*?"<>|]+\.(?i:exe|dll|sys|scr|pif|cpl|msi|msp|msix|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|url|jar|zip|rar|7z|iso|img|pdf|doc|docx|docm|xls|xlsx|xlsm|ppt|pptx|pptm|html|htm|chm|rtf|one|onepkg|svg|xps|ahk|py|pyc|dat|bin|tmp|log|json|xml|config|ini)$') {
         return 'file_name'
     }
-    # IDNs must be classified before the generic file-name fallback.  The
-    # wire representation is ASCII/Punycode, but operators and Windows DNS
-    # APIs can legitimately supply the Unicode form.
+    # IDNs must be classified before the generic file-name fallback. The wire representation is ASCII/Punycode, but operators and Windows DNS APIs can legitimately supply the Unicode form.
     if (($candidate.Length -le 254) -and
         ($candidate.IndexOf('.') -ge 0) -and
         ($candidate -notmatch '[\s\\/:*?"<>|]')) {
@@ -6071,8 +6015,7 @@ function Export-EventLogInterval {
             return 'OversizeAtMinimum'
         }
         $midpoint = $startBoundary.AddTicks([int64](($endBoundary.Ticks - $startBoundary.Ticks) / 2))
-        # Preserve the evidence closest to the alert first. If collection stops
-        # in the newer half, explicitly account for the older unattempted half.
+        # Preserve the evidence closest to the alert first. If collection stops in the newer half, explicitly account for the older unattempted half.
         $rightStatus = Export-EventLogInterval $Channel $OutputPrefix $midpoint $endBoundary $EventCondition $AttemptState $MaxAttempts $MinimumWindowMinutes $QueryId $Required
         if ($rightStatus -in @('Budget', 'Timeout', 'Limit')) {
             Write-SkippedArtifact 'EventLogs' $Channel 0 ("Collection stopped before older sibling; missing {0:o} to {1:o}; StopStatus={2}" -f $startBoundary, $midpoint, $rightStatus) -MarksPartial
@@ -6469,9 +6412,7 @@ function Get-LocalGroupMemberSidOnly {
         [string]$GroupName
     )
 
-    # NetLocalGroupGetMembers with a null server name is constrained to the
-    # local SAM. Level 0 returns SID pointers only; no SID-to-name translation
-    # or remote identity lookup is requested.
+    # NetLocalGroupGetMembers with a null server name is constrained to the local SAM. Level 0 returns SID pointers only; no SID-to-name translation or remote identity lookup is requested.
     if ($null -eq ('WinIRCollector.Native.LocalGroupMembers' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
@@ -8596,8 +8537,7 @@ IMPORTANT
         $eventStartUtc = [DateTime]::UtcNow.AddDays(-1 * $LookbackDays)
         $eventEndUtc = [DateTime]::UtcNow
 
-        # Security is collected before lower-priority channels so that the event
-        # category budget cannot be consumed first by verbose operational logs.
+        # Security is collected before lower-priority channels so that the event category budget cannot be consumed first by verbose operational logs.
         $securityCoreIds = @($eventProfile.securityCore.eventIds | ForEach-Object { [int]$_ })
         $script:SecurityCoreExportResults = @(
             Export-EventLogIdGroups `
@@ -9417,9 +9357,7 @@ IMPORTANT
             [void](Register-SourceCoverage -SourceId 'communications.discovery.sensitive' -CollectorId 'CommunicationsSensitive' -State 'NotApplicable' -Target 'Supported sensitive messaging database roots' -Requested:$true -Required:$false -Discovered 0 -Attempted 1 -Collected 0 -ConsistencyMode 'BoundedRootDiscovery' -Message 'No policy-allowed supported sensitive messaging database root was present for the discovered user profiles')
         }
 
-        # Each requested communication layer owns a protected reserve.  The
-        # sensitive layer is collected first without consuming the metadata
-        # reserve; the metadata layer can then consume its own reserve.
+        # Each requested communication layer owns a protected reserve. The sensitive layer is collected first without consuming the metadata reserve; the metadata layer can then consume its own reserve.
         if ($IncludeSensitiveMessagingData) {
             foreach ($communicationPlan in $communicationPlans) {
                 if (-not $communicationPlan.ContentScope.Allowed) {
@@ -10096,8 +10034,7 @@ $postEnforcementWriter.WriteLine("ObservedUtc`tPath`tSizeBytes`tAction`tReason")
 $postEnforcementWriter.AutoFlush = $true
 
 try {
-    # Final validation is read-only. Nothing already manifested is silently
-    # removed here; an invariant failure keeps staging for examination.
+    # Final validation is read-only. Nothing already manifested is silently removed here; an invariant failure keeps staging for examination.
     foreach ($registeredKey in $script:RegisteredDestinations.Keys) {
         $registeredRecord = $script:RegisteredDestinations[$registeredKey]
         if (-not (Test-Path -LiteralPath $registeredRecord.FullPath -PathType Leaf)) {
@@ -10156,9 +10093,7 @@ finally {
     $postEnforcementWriter.Dispose()
 }
 
-# Build a final hash catalog after all size enforcement. The catalog intentionally
-# does not contain a hash of itself; it is independently hashed and verified as a
-# ZIP entry below.
+# Build a final hash catalog after all size enforcement. The catalog intentionally does not contain a hash of itself; it is independently hashed and verified as a ZIP entry below.
 $packageHashCatalogPath = Join-Path $stagingRoot '00_Metadata\package_file_hashes.tsv'
 $hashReconciliationPath = Join-Path $stagingRoot '00_Metadata\manifest_hash_reconciliation.tsv'
 $finalizationStatusPath = Join-Path $stagingRoot '00_Metadata\finalization_status.txt'

@@ -8,33 +8,17 @@
 
 当前版本：`0.1.3`
 
-v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本、统一最终状态、
-原子检查点与恢复、同一 VSS 快照内的多文件证据集、NTFS 文件身份与 ADS/ACL
-元数据、版本化采集策略、Job Object 子进程树约束、可独立验证的证据包、支持可选
-SSH 签名并可在公开发布时生成 GitHub OIDC 证明的可复现发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见
-[v0.1.3 架构文档](docs/V0.1.3_ARCHITECTURE.md)、
-[工程需求矩阵](docs/V0.1.3_REQUIREMENTS.md)和
-[发布验证指南](docs/RELEASE_VERIFICATION.md)。[验证记录](docs/V0.1.3_VALIDATION.md)
-明确区分 Windows 10 真实管理员 E2E、托管验证与尚未进行真实平台 E2E 的 Windows 版本。
+v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本、统一最终状态、原子检查点与恢复、同一 VSS 快照内的多文件证据集、NTFS 文件身份与 ADS/ACL 元数据、版本化采集策略、Job Object 子进程树约束、可独立验证的证据包、支持可选 SSH 签名并可在公开发布时生成 GitHub OIDC 证明的可复现发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见 [v0.1.3 架构文档](docs/V0.1.3_ARCHITECTURE.md)、 [工程需求矩阵](docs/V0.1.3_REQUIREMENTS.md)和 [发布验证指南](docs/RELEASE_VERIFICATION.md)。[验证记录](docs/V0.1.3_VALIDATION.md) 明确区分 Windows 10 真实管理员 E2E、托管验证与尚未进行真实平台 E2E 的 Windows 版本。
 
 ## 下载与安装
 
-如需获取固定且经过复核的版本，请打开 [Releases](../../releases)，下载
-名称类似 `WinIR-Collector-vX.Y.Z.zip` 的版本化压缩包。压缩包包含采集脚本和
-离线采集所需的文档。自动生成的 **Source code** 压缩包是面向开发者的仓库快照；
-普通使用者应优先选择版本化 ZIP。
+如需获取固定且经过复核的版本，请打开 [Releases](../../releases)，下载名称类似 `WinIR-Collector-vX.Y.Z.zip` 的版本化压缩包。压缩包包含采集脚本和离线采集所需的文档。自动生成的 **Source code** 压缩包是面向开发者的仓库快照；普通使用者应优先选择版本化 ZIP。
 
-解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机前，
-应使用 `tools\Verify-WinIRRelease.ps1` 验证 ZIP 与 `SHA256SUMS`；若该次 Release
-明确提供 GitHub Actions 产物证明，联网时还应验证。GitHub 不向个人账户名下的私有仓库
-提供 artifact attestation，因此私有 v0.1.3 没有该证明。默认托管发布不需要 SSH 私钥；若维护者选择提供可选 SSH
-签名，则应使用独立取得的 allowed-signers 文件验证。来自同一不可信下载位置的哈希
-只能发现损坏，不能独立认证发布者。
+解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机前，应使用 `tools\Verify-WinIRRelease.ps1` 验证 ZIP 与 `SHA256SUMS`；若该次 Release 明确提供 GitHub Actions 产物证明，联网时还应验证。GitHub 不向个人账户名下的私有仓库提供 artifact attestation，因此私有 v0.1.3 没有该证明。默认托管发布不需要 SSH 私钥；若维护者选择提供可选 SSH 签名，则应使用独立取得的 allowed-signers 文件验证。来自同一不可信下载位置的哈希只能发现损坏，不能独立认证发布者。
 
 ## 项目状态与开源准备
 
-WinIR Collector 目前是私有的版本化发布，采用
-[Apache License 2.0](LICENSE)。仓库仍保持私有，维护者会继续完成未来公开发布所需的准备工作。
+WinIR Collector 目前是私有的版本化发布，采用 [Apache License 2.0](LICENSE)。仓库仍保持私有，维护者会继续完成未来公开发布所需的准备工作。
 
 - 许可证：[Apache License 2.0](LICENSE)
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
@@ -126,19 +110,15 @@ WinIR Collector 目前是私有的版本化发布，采用
 
 - 使用 64 位 Windows PowerShell 5.1 或更高版本；
 - 使用管理员权限；
-- 兼容目标为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，
-  以及 Windows Server 2019/2022/2025；每项能力仍会独立探测并写入包中；
-- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；GitHub 托管
-  Server 2022/2025 已通过测试和只读探针。真实 Windows 11 与 Server 2022 E2E
-  计划在发布后补测，Server 2019/2025 暂不声明真实 E2E 已通过；
+- 兼容目标为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，以及 Windows Server 2019/2022/2025；每项能力仍会独立探测并写入包中；
+- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；GitHub 托管 Server 2022/2025 已通过测试和只读探针。真实 Windows 11 与 Server 2022 E2E 计划在发布后补测，Server 2019/2025 暂不声明真实 E2E 已通过；
 - 优先输出到 NTFS/exFAT 外置取证盘；
 - 先采集、后查杀；不要在采集前重启或运行样本；
 - 脚本默认拒绝 UNC、映射驱动器、重解析点路径和系统盘输出。
 
 ### 输出盘类型报错
 
-若提示 `OutputDirectory is not on an allowed local evidence drive`，被检查的是
-`-OutputDirectory` 所在盘，不是报错行中显示的脚本所在盘。先运行：
+若提示 `OutputDirectory is not on an allowed local evidence drive`，被检查的是 `-OutputDirectory` 所在盘，不是报错行中显示的脚本所在盘。先运行：
 
 ```powershell
 $p = "E:\ForensicEvidence"
@@ -391,8 +371,7 @@ Get-FileHash -Algorithm SHA256 "E:\ForensicEvidence\IR-....zip"
 Get-Content "E:\ForensicEvidence\IR-....zip.sha256.txt"
 ```
 
-随后运行独立协议验证器；若流程要求认证采集回执，应同时配置签名者固定值并加入
-`-RequireSignedReceipt -RequirePinnedSigner`：
+随后运行独立协议验证器；若流程要求认证采集回执，应同时配置签名者固定值并加入 `-RequireSignedReceipt -RequirePinnedSigner`：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
@@ -400,8 +379,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -ZipPath "E:\ForensicEvidence\IR-....zip"
 ```
 
-离线生成时间线、关系、覆盖缺口、STIX 与安全预览；该过程只读打开原始 ZIP，
-不会修改或把原始证据解包到分析目录：
+离线生成时间线、关系、覆盖缺口、STIX 与安全预览；该过程只读打开原始 ZIP，不会修改或把原始证据解包到分析目录：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `

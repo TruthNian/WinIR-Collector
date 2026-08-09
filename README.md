@@ -7,44 +7,17 @@
 Main entry point: `Invoke-WinIRCollector.ps1`
 Current version: `0.1.3`
 
-v0.1.3 is a protocol and reliability release. It adds truthful source-level
-coverage, one final status model, atomic checkpoint/resume, snapshot-coherent
-artifact sets, NTFS provenance, versioned collection policies, Job Object child
-process containment, independently verifiable packages, reproducible release
-artifacts with optional SSH signatures and conditional GitHub OIDC attestation, and a
-bounded offline analyzer. See
-[the v0.1.3 architecture](docs/V0.1.3_ARCHITECTURE.md),
-[engineering requirements](docs/V0.1.3_REQUIREMENTS.md), and
-[release verification guide](docs/RELEASE_VERIFICATION.md). The
-[validation record](docs/V0.1.3_VALIDATION.md) separates the real Windows 10
-Administrator E2E result, hosted validation, and Windows versions that have not
-received real-platform E2E testing.
+v0.1.3 is a protocol and reliability release. It adds truthful source-level coverage, one final status model, atomic checkpoint/resume, snapshot-coherent artifact sets, NTFS provenance, versioned collection policies, Job Object child process containment, independently verifiable packages, reproducible release artifacts with optional SSH signatures and conditional GitHub OIDC attestation, and a bounded offline analyzer. See [the v0.1.3 architecture](docs/V0.1.3_ARCHITECTURE.md), [engineering requirements](docs/V0.1.3_REQUIREMENTS.md), and [release verification guide](docs/RELEASE_VERIFICATION.md). The [validation record](docs/V0.1.3_VALIDATION.md) separates the real Windows 10 Administrator E2E result, hosted validation, and Windows versions that have not received real-platform E2E testing.
 
 ## Download and install
 
-For a fixed, reviewed version, open [Releases](../../releases) and download
-the versioned asset named `WinIR-Collector-vX.Y.Z.zip`. It contains the
-collector script and the documentation needed for an offline collection. The
-automatically generated **Source code** archives are repository snapshots for
-developers; the versioned ZIP is the recommended package for operators.
+For a fixed, reviewed version, open [Releases](../../releases) and download the versioned asset named `WinIR-Collector-vX.Y.Z.zip`. It contains the collector script and the documentation needed for an offline collection. The automatically generated **Source code** archives are repository snapshots for developers; the versioned ZIP is the recommended package for operators.
 
-After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell.
-Before transferring it to an investigation host, run
-`tools\Verify-WinIRRelease.ps1` against the ZIP and `SHA256SUMS`; when online,
-also verify a GitHub Actions artifact attestation if that Release explicitly
-provides one. GitHub does not offer attestations for user-owned private
-repositories, so private v0.1.3 has none. The default hosted release does not
-require a private SSH release key. Optional SSH signatures can be
-verified with an independently trusted allowed-signers file when a maintainer
-chooses to provide one. A checksum obtained from the same untrusted download
-location detects corruption but does not independently authenticate the
-publisher.
+After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell. Before transferring it to an investigation host, run `tools\Verify-WinIRRelease.ps1` against the ZIP and `SHA256SUMS`; when online, also verify a GitHub Actions artifact attestation if that Release explicitly provides one. GitHub does not offer attestations for user-owned private repositories, so private v0.1.3 has none. The default hosted release does not require a private SSH release key. Optional SSH signatures can be verified with an independently trusted allowed-signers file when a maintainer chooses to provide one. A checksum obtained from the same untrusted download location detects corruption but does not independently authenticate the publisher.
 
 ## Project status and open-source readiness
 
-WinIR Collector is currently a private versioned release, licensed under the
-[Apache License 2.0](LICENSE). The repository remains private while the
-maintainer completes the preparation needed for a future public release.
+WinIR Collector is currently a private versioned release, licensed under the [Apache License 2.0](LICENSE). The repository remains private while the maintainer completes the preparation needed for a future public release.
 
 - License: [Apache License 2.0](LICENSE)
 - Contribution guidance: [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -56,48 +29,34 @@ maintainer completes the preparation needed for a future public release.
 - Publication audit: [docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
 
-Never commit real incident evidence, registry hives, event logs, memory dumps,
-credentials, personal data, customer data, or unredacted host identifiers.
+Never commit real incident evidence, registry hives, event logs, memory dumps, credentials, personal data, customer data, or unredacted host identifiers.
 
 ## Purpose
 
-WinIR Collector packages high-value Windows evidence for later analysis on another
-host. It is designed for a live incident-response situation where volatile state,
-time, disk capacity, and forensic impact all matter.
+WinIR Collector packages high-value Windows evidence for later analysis on another host. It is designed for a live incident-response situation where volatile state, time, disk capacity, and forensic impact all matter.
 
 The collector is deliberately acquisition-only:
 
-- It does not resolve indicators, contact remote hosts, scan networks, or make
-  Internet requests.
-- It does not remove malware, quarantine files, delete persistence, terminate
-  processes, install EDR, or execute samples.
-- It records copied, skipped, oversized, inaccessible, duplicate, and failed
-  artifacts so that an analyst can distinguish a collection boundary from an
-  absence of evidence.
+- It does not resolve indicators, contact remote hosts, scan networks, or make Internet requests.
+- It does not remove malware, quarantine files, delete persistence, terminate processes, install EDR, or execute samples.
+- It records copied, skipped, oversized, inaccessible, duplicate, and failed artifacts so that an analyst can distinguish a collection boundary from an absence of evidence.
 
-This is a live-triage collector, not a replacement for a full forensic image.
-It intentionally excludes physical memory, hibernation and page files, full disk
-images, full $MFT/USN acquisition, and complete mailboxes.
+This is a live-triage collector, not a replacement for a full forensic image. It intentionally excludes physical memory, hibernation and page files, full disk images, full $MFT/USN acquisition, and complete mailboxes.
 
 ## What is collected by default
 
-- Initial and final process state, TCP/UDP connections, DNS cache, sessions, and
-  module inventories.
+- Initial and final process state, TCP/UDP connections, DNS cache, sessions, and module inventories.
 - System, network, account, installed-software, and device information.
-- Services, drivers, scheduled tasks, startup entries, WMI permanent events, and
-  Group Policy evidence.
+- Services, drivers, scheduled tasks, startup entries, WMI permanent events, and Group Policy evidence.
 - High-value event logs, with explicit records for unavailable time ranges.
-- SYSTEM, SOFTWARE, default-user, and per-user registry hives plus key
-  persistence locations.
+- SYSTEM, SOFTWARE, default-user, and per-user registry hives plus key persistence locations.
 - Prefetch, Amcache, PCA, SRUM, BITS, Jump Lists, and PowerShell history.
 - Chrome, Edge, and Firefox download/navigation evidence.
 - Microsoft Defender status, exclusions, detections, and support logs.
 - Login, RDP, SMB, firewall, and lateral-movement-related evidence.
-- Recent candidate files from Downloads, Desktop, Documents, temporary
-  directories, and public locations.
+- Recent candidate files from Downloads, Desktop, Documents, temporary directories, and public locations.
 
-The following are disabled by default because they increase scope, privacy impact,
-or collection cost:
+The following are disabled by default because they increase scope, privacy impact, or collection cost:
 
 - SAM and SECURITY registry hives.
 - Messaging-client delivery artifacts and sensitive messaging databases.
@@ -107,10 +66,7 @@ or collection cost:
 
 ## Collection model and auditability
 
-WinIR Collector uses a general baseline plus optional case indicators. Candidate
-files are evaluated using multiple signals rather than a single path or signature
-rule. A signed Microsoft file is not treated as automatically benign; it is only
-given lower priority.
+WinIR Collector uses a general baseline plus optional case indicators. Candidate files are evaluated using multiple signals rather than a single path or signature rule. A signed Microsoft file is not treated as automatically benign; it is only given lower priority.
 
 Important review files inside the evidence package include:
 
@@ -125,35 +81,20 @@ Important review files inside the evidence package include:
 - `99_Logs\indicator_matches.tsv`
 - `99_Logs\evidence_manifest.tsv`
 
-The collector reserves independent capacity for critical finalization,
-communication metadata, authorized communication content, and uncertain but
-useful candidates. Candidate policy produces exact, non-overlapping byte budgets
-without exceeding the total hard ceiling, so a flood of obvious executables
-cannot silently crowd out every document, archive, or other delivery artifact.
+The collector reserves independent capacity for critical finalization, communication metadata, authorized communication content, and uncertain but useful candidates. Candidate policy produces exact, non-overlapping byte budgets without exceeding the total hard ceiling, so a flood of obvious executables cannot silently crowd out every document, archive, or other delivery artifact.
 
 ## Requirements and evidence-handling guidance
 
-- Run from a **64-bit Administrator PowerShell** session on Windows PowerShell
-  5.1 or later.
-- The compatibility target is 64-bit Windows 10 version 1809/build 17763 or
-  later, Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is
-  probed and recorded independently; an OS label never implies that every
-  optional source is available.
+- Run from a **64-bit Administrator PowerShell** session on Windows PowerShell 5.1 or later.
+- The compatibility target is 64-bit Windows 10 version 1809/build 17763 or later, Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is probed and recorded independently; an OS label never implies that every optional source is available.
 - v0.1.3 real Administrator E2E validation has passed on Windows 10 Pro build
-  19045. GitHub-hosted Windows Server 2022/2025 passed tests and a read-only
-  probe. Real Windows 11 and Server 2022 E2E are planned after release;
-  Server 2019/2025 real E2E have not been claimed.
+  19045. GitHub-hosted Windows Server 2022/2025 passed tests and a read-only probe. Real Windows 11 and Server 2022 E2E are planned after release; Server 2019/2025 real E2E have not been claimed.
 - Prefer a local NTFS or exFAT external evidence drive.
-- Collect before cleanup, rebooting, AV scans, or sample execution whenever the
-  incident procedure permits.
-- Treat the result as sensitive evidence. Restrict access, encrypt it for
-  transport, and preserve its chain of custody.
-- The default output policy rejects UNC paths, mapped network drives, reparse
-  points, and output on the examined system volume.
+- Collect before cleanup, rebooting, AV scans, or sample execution whenever the incident procedure permits.
+- Treat the result as sensitive evidence. Restrict access, encrypt it for transport, and preserve its chain of custody.
+- The default output policy rejects UNC paths, mapped network drives, reparse points, and output on the examined system volume.
 
-If a system-volume output is unavoidable, the explicit emergency mode is
-documented under `-AllowSystemVolumeOutput`. It adds unavoidable forensic
-pollution and should not be the normal path.
+If a system-volume output is unavoidable, the explicit emergency mode is documented under `-AllowSystemVolumeOutput`. It adds unavoidable forensic pollution and should not be the normal path.
 
 ## Quick start
 
@@ -273,20 +214,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 ### Important combinations and limits
 
-- `-IncludeSensitiveMessagingData` automatically enables
-  `-IncludeMessagingArtifacts` and requires `-MaxTotalMB 5120` or greater.
-- FAT/FAT32 output permits only `-MaxTotalMB 2048` through `3072`; therefore
-  sensitive messaging-database collection cannot run on FAT/FAT32 media. Prefer
-  NTFS or exFAT.
-- `-AllowSystemVolumeOutput` alone invokes reduced-impact collection. Add
-  `-AllowHighImpactSystemVolumeCollection` only when the increased impact and
-  scope are explicitly authorized.
-- `-KeepStaging` materially increases required disk capacity. For transfer and
-  long-term storage, retain the ZIP, its SHA-256 sidecar, and required logs.
-- If the output path is very long, the collector may compact its internal
-  staging-name component to `WF_<timestamp>_<nonce>` to preserve the Windows
-  PowerShell 5.1 path budget. The case ID and host name remain in package names
-  and metadata.
+- `-IncludeSensitiveMessagingData` automatically enables `-IncludeMessagingArtifacts` and requires `-MaxTotalMB 5120` or greater.
+- FAT/FAT32 output permits only `-MaxTotalMB 2048` through `3072`; therefore sensitive messaging-database collection cannot run on FAT/FAT32 media. Prefer NTFS or exFAT.
+- `-AllowSystemVolumeOutput` alone invokes reduced-impact collection. Add `-AllowHighImpactSystemVolumeCollection` only when the increased impact and scope are explicitly authorized.
+- `-KeepStaging` materially increases required disk capacity. For transfer and long-term storage, retain the ZIP, its SHA-256 sidecar, and required logs.
+- If the output path is very long, the collector may compact its internal staging-name component to `WF_<timestamp>_<nonce>` to preserve the Windows PowerShell 5.1 path budget. The case ID and host name remain in package names and metadata.
 
 ### Authorized sensitive-evidence example
 
@@ -305,8 +237,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 ### TXT
 
-Use one value per line. Blank lines are ignored and lines starting with `#` are
-comments.
+Use one value per line. Blank lines are ignored and lines starting with `#` are comments.
 
 ```text
 # Case-provided indicators
@@ -327,53 +258,30 @@ sha256,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,maliciou
 file_name,payload.exe,watch,low,Analyst hypothesis
 ```
 
-Supported `Type` values are `ip`, `ip_port`, `domain`, `url`,
-`sha256`, `file_name`, and `text`. The file is limited to 5 MiB, 10,000
-indicators, and 2,048 characters per value.
+Supported `Type` values are `ip`, `ip_port`, `domain`, `url`, `sha256`, `file_name`, and `text`. The file is limited to 5 MiB, 10,000 indicators, and 2,048 characters per value.
 
 Supported `Role` values:
 
 - `malicious`: confirmed malicious.
-- `honeypot`: defensive infrastructure such as a honeypot, sinkhole, or
-  decoy.
-- `watch`: an investigative lead; the default for TXT and command-line
-  indicators.
-- `allowlist` and `benign`: matches are still recorded but do not force
-  copying of associated candidates.
+- `honeypot`: defensive infrastructure such as a honeypot, sinkhole, or decoy.
+- `watch`: an investigative lead; the default for TXT and command-line indicators.
+- `allowlist` and `benign`: matches are still recorded but do not force copying of associated candidates.
 
-`Confidence` accepts `high`, `medium`, `low`, or `unknown`.
-A honeypot hit raises the priority of associated local processes without
-mislabeling the remote address as attacker infrastructure.
+`Confidence` accepts `high`, `medium`, `low`, or `unknown`. A honeypot hit raises the priority of associated local processes without mislabeling the remote address as attacker infrastructure.
 
-Automatic typing interprets a bare `example.com` as a domain. To match a
-traditional `.com` executable, provide a full path or set
-`Type=file_name` explicitly in CSV.
+Automatic typing interprets a bare `example.com` as a domain. To match a traditional `.com` executable, provide a full path or set `Type=file_name` explicitly in CSV.
 
 ## Status interpretation
 
-- `Completed within configured live-triage limits`: the critical stages
-  completed within configured bounds.
-- `COMPLETED_WITH_BOUNDS`: all general core objectives completed, while an
-  explicitly requested optional sensitive layer reached a file-count or capacity
-  boundary. The final ZIP succeeded and the process exit code is 0.
-- `PARTIAL`: a critical stage failed, a critical file was unavailable, a
-  required candidate was not collected, a precise log interval was missing, or
-  final consistency validation failed. A verified partial package exits with
-  code 2.
-- Exit code 3 means final packaging, package verification, or receipt publication
-  failed; earlier collection success cannot override this result.
-- `skipped_artifacts.tsv` includes both expected limits and items that may need
-  analyst follow-up. Read `MarksPartial`, category, and reason together.
-- `collection_objectives.csv` states each analytical objective as successful,
-  partial, missing, or outside scope, together with the questions that cannot
-  reliably be answered when evidence is absent.
-- `stage_results.csv` and `operation_results.csv` distinguish a whole-stage
-  failure from one user or directory failure. A failed directory does not stop
-  later collection objectives.
+- `Completed within configured live-triage limits`: the critical stages completed within configured bounds.
+- `COMPLETED_WITH_BOUNDS`: all general core objectives completed, while an explicitly requested optional sensitive layer reached a file-count or capacity boundary. The final ZIP succeeded and the process exit code is 0.
+- `PARTIAL`: a critical stage failed, a critical file was unavailable, a required candidate was not collected, a precise log interval was missing, or final consistency validation failed. A verified partial package exits with code 2.
+- Exit code 3 means final packaging, package verification, or receipt publication failed; earlier collection success cannot override this result.
+- `skipped_artifacts.tsv` includes both expected limits and items that may need analyst follow-up. Read `MarksPartial`, category, and reason together.
+- `collection_objectives.csv` states each analytical objective as successful, partial, missing, or outside scope, together with the questions that cannot reliably be answered when evidence is absent.
+- `stage_results.csv` and `operation_results.csv` distinguish a whole-stage failure from one user or directory failure. A failed directory does not stop later collection objectives.
 
-No indicator hit does **not** prove that compromise did not occur. Memory-only,
-kernel-level, overwritten, or non-indicated activity may require trusted memory
-acquisition and offline disk imaging.
+No indicator hit does **not** prove that compromise did not occur. Memory-only, kernel-level, overwritten, or non-indicated activity may require trusted memory acquisition and offline disk imaging.
 
 ## Output and validation
 
@@ -393,9 +301,7 @@ Get-FileHash -Algorithm SHA256 "E:\ForensicEvidence\IR-....zip"
 Get-Content "E:\ForensicEvidence\IR-....zip.sha256.txt"
 ```
 
-Run the independent protocol verifier. Add signer pins and
-`-RequireSignedReceipt -RequirePinnedSigner` when the acquisition procedure
-requires authenticated receipts:
+Run the independent protocol verifier. Add signer pins and `-RequireSignedReceipt -RequirePinnedSigner` when the acquisition procedure requires authenticated receipts:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
@@ -403,8 +309,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -ZipPath "E:\ForensicEvidence\IR-....zip"
 ```
 
-Generate derived timeline, relationship, gap, STIX, and safe-preview outputs
-without modifying or extracting the raw package:
+Generate derived timeline, relationship, gap, STIX, and safe-preview outputs without modifying or extracting the raw package:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
@@ -413,7 +318,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -OutputDirectory "E:\Analysis\IR-host"
 ```
 
-`00_Metadata\package_file_hashes.tsv` covers ordinary files inside the ZIP
-except the catalog file itself; the collector verifies that catalog separately as
-a ZIP entry. The external `.zip.sha256.txt` sidecar covers the whole ZIP,
-including the catalog.
+`00_Metadata\package_file_hashes.tsv` covers ordinary files inside the ZIP except the catalog file itself; the collector verifies that catalog separately as a ZIP entry. The external `.zip.sha256.txt` sidecar covers the whole ZIP, including the catalog.

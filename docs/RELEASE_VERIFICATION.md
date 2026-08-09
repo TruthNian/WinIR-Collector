@@ -10,13 +10,13 @@ annotated Git tag 与精确 source commit/tree
   -> GitHub Actions 在标签提交上执行测试和确定性构建
   -> SHA256SUMS 固定 ZIP、单文件采集器和外部 provenance
   -> 离线验证器重算全部发布物、ZIP payload 和来源身份
-  -> GitHub OIDC artifact attestation 绑定仓库、workflow、提交和产物
+  -> 公开仓库发布时，GitHub OIDC artifact attestation 再绑定 workflow 与产物
 ```
 
 这个模型区分两种结论：
 
 - 离线 `SHA256SUMS` 与验证器证明文件内部一致、来源声明一致且没有被意外修改；
-- GitHub OIDC attestation 在 GitHub 信任域内证明产物来自指定仓库、工作流和提交。
+- GitHub OIDC attestation（若该次 Release 明确提供）在 GitHub 信任域内证明产物来自指定仓库、工作流和提交。
 
 从同一下载位置同时取得 ZIP 和哈希，不能独立认证发布者。如果使用场景要求不依赖 GitHub 的
 离线发布者身份认证，维护者可以另行启用第 5 节的可选 SSH 签名。
@@ -63,15 +63,19 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 ## 4. GitHub OIDC 产物证明
 
-联网且已通过 GitHub CLI 登录时，可以验证正式工作流生成的证明：
+GitHub 不向个人账户名下的私有仓库提供 artifact attestation，因此私有 v0.1.3
+没有 OIDC 证明。发布工作流只在仓库公开时执行证明步骤；跳过证明不会跳过
+测试、确定性构建、离线验证、Actions artifact 或 Release 发布。
+
+如果未来某个 Release 的说明明确列出 OIDC 证明，联网并通过 GitHub CLI 登录后可以验证：
 
 ```powershell
-gh attestation verify ".\WinIR-Collector-v0.1.3.zip" `
+gh attestation verify ".\WinIR-Collector-vX.Y.Z.zip" `
   --repo "TruthNian/WinIR-Collector"
 ```
 
-对单文件采集器和外部 provenance 也可执行同样命令。OIDC 证明是平台侧来源证明，不替代本地
-ZIP payload 验证；推荐先执行第 3 节，再验证 attestation。
+对单文件采集器、外部 provenance 和 `SHA256SUMS` 也可执行同样命令。OIDC 证明是平台侧
+来源证明，不替代本地 ZIP payload 验证；推荐先执行第 3 节，再验证 attestation。
 
 ## 5. 可选 SSH 发布签名
 

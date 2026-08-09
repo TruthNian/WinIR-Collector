@@ -1,4 +1,4 @@
-name: Build and publish attested release
+name: Build and publish release
 
 on:
   push:
@@ -90,6 +90,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Attest release artifacts with GitHub OIDC
+        if: github.event.repository.visibility == 'public'
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
         with:
           subject-path: |
@@ -97,6 +98,13 @@ jobs:
             dist/WinIR-Collector-*.ps1
             dist/WinIR-Collector-*.provenance.json
             dist/SHA256SUMS
+
+      - name: Record private-repository attestation limitation
+        if: github.event.repository.visibility != 'public'
+        shell: powershell
+        run: |
+          Write-Host 'GitHub artifact attestations are unavailable for user-owned private repositories.'
+          Write-Host 'Publishing the verified keyless artifacts with SHA256SUMS and source provenance.'
 
       - name: Upload immutable workflow artifact
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

@@ -38,10 +38,13 @@ inputs. v0.1.3 enforces these boundaries:
   evidence root; recovery removes only an exact marker-matched direct child and
   first reconciles collector-created VSS IDs from bounded ledgers.
 
-Release `SHA256SUMS` is signed with the `winir-release` SSH namespace. Verify it
-against an allowed-signers file obtained through an independent trust channel.
-The copy included in a release ZIP is convenient but is not itself an independent
-trust anchor. See [docs/RELEASE_VERIFICATION.md](docs/RELEASE_VERIFICATION.md).
+The default hosted release is keyless. Verify `SHA256SUMS`, the embedded and
+external source provenance, and—when online—the GitHub Actions OIDC artifact
+attestation. A checksum obtained from the same location detects corruption but
+does not independently authenticate the publisher. Optional SSH release
+signatures remain supported; when present, verify them against an allowed-signers
+file obtained through an independent trust channel. See
+[docs/RELEASE_VERIFICATION.md](docs/RELEASE_VERIFICATION.md).
 
 ## Sensitive evidence
 

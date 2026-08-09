@@ -560,11 +560,11 @@ function Test-WinIRReleaseBundle {
             'docs/V0.1.3_ARCHITECTURE.md',
             'docs/V0.1.3_VALIDATION.md',
             'docs/V0.1.3_PUBLICATION_AUDIT.md',
+            'docs/V0.1.3_RELEASE_NOTES.md',
             'docs/OPEN_SOURCE_RELEASE_CHECKLIST.md',
             'docs/RELEASE_VERIFICATION.md',
             'schemas/README.md',
-            'schemas/COMPATIBILITY.md',
-            'release-trust/maintainers.allowed_signers'
+            'schemas/COMPATIBILITY.md'
         )) {
             if (-not $declared.ContainsKey(($rootPrefix + $requiredRelativePath).ToLowerInvariant())) { throw "Required release payload is missing: $requiredRelativePath" }
         }

@@ -17,7 +17,7 @@ Describe 'Reproducible and authentic release bundle' {
         { ConvertFrom-WinIRReleaseBoundedJson -Text $deepJson } | Should Throw
     }
 
-    It 'rebuilds identically, verifies a pinned SSH signature offline, and rejects tampering' {
+    It 'rebuilds unsigned and optionally signed releases identically and rejects tampering' {
         $collectorText = [IO.File]::ReadAllText((Join-Path $repositoryRoot 'Invoke-WinIRCollector.ps1'))
         $version = [regex]::Match($collectorText, '(?m)^\$CollectorVersion = ''([^'']+)''\s*$').Groups[1].Value
         $stdinProbeBytes = [byte[]](0x00, 0x0A, 0x0D, 0x7F, 0x80, 0xEF, 0xBB, 0xBF, 0xFF)
@@ -64,6 +64,23 @@ Describe 'Reproducible and authentic release bundle' {
         $verification.SignatureVerified | Should Be $true
         $verification.Version | Should Be $version
         $verification.SourceCommit | Should Match '^[a-f0-9]{40}$'
+
+        $unsignedFirstOutput = Join-Path $TestDrive 'release-unsigned-one'
+        $unsignedSecondOutput = Join-Path $TestDrive 'release-unsigned-two'
+        $unsignedFirst = @(& (Join-Path $repositoryRoot 'build\New-WinIRRelease.ps1') -OutputDirectory $unsignedFirstOutput -Version $version -AllowDirty | Where-Object { $null -ne $_.PSObject.Properties['ZipPath'] })
+        $unsignedSecond = @(& (Join-Path $repositoryRoot 'build\New-WinIRRelease.ps1') -OutputDirectory $unsignedSecondOutput -Version $version -AllowDirty | Where-Object { $null -ne $_.PSObject.Properties['ZipPath'] })
+        $unsignedFirst.Count | Should Be 1
+        $unsignedSecond.Count | Should Be 1
+        $unsignedFirst[0].Signed | Should Be $false
+        [string]::IsNullOrEmpty([string]$unsignedFirst[0].SignaturePath) | Should Be $true
+        (Test-Path -LiteralPath (Join-Path $unsignedFirstOutput 'SHA256SUMS.sig')) | Should Be $false
+        foreach ($property in @('ZipPath', 'StandaloneCollectorPath', 'ProvenancePath', 'HashManifestPath')) {
+            (Get-FileHash -LiteralPath $unsignedFirst[0].$property -Algorithm SHA256).Hash | Should Be (Get-FileHash -LiteralPath $unsignedSecond[0].$property -Algorithm SHA256).Hash
+        }
+        $unsignedVerification = Test-WinIRReleaseBundle -ReleaseZipPath $unsignedFirst[0].ZipPath -HashManifestPath $unsignedFirst[0].HashManifestPath -AllowDirtyBuild
+        $unsignedVerification.Verified | Should Be $true
+        $unsignedVerification.SignatureVerified | Should Be $false
+        { Test-WinIRReleaseBundle -ReleaseZipPath $unsignedFirst[0].ZipPath -HashManifestPath $unsignedFirst[0].HashManifestPath -RequireSshSignature -AllowDirtyBuild } | Should Throw
 
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $typedSource = Join-Path $TestDrive 'typed-provenance-source'

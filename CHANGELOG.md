@@ -39,9 +39,9 @@ version.
   STIX 2.1 exports without extracting raw evidence.
 - Trusted-local JSON-schema enforcement with exact embedded-schema binding,
   strict JSON types/fields, portable archive paths, and typed hash catalogs.
-- Deterministic release builder, signed `SHA256SUMS`, SSH allowed-signers trust,
-  offline release verifier, signed-tag release workflow, and OIDC provenance
-  attestation workflow.
+- Deterministic release builder, exact `SHA256SUMS`, optional SSH
+  allowed-signers trust, offline release verifier, annotated-tag release
+  workflow, and GitHub OIDC provenance attestation.
 - Windows 10/11 and Server 2019/2022/2025 authorized-lab workflow that runs the
   single-file collector, independent verifier, offline analyzer, child/VSS leak
   checks, and default sensitive-evidence cleanup.
@@ -83,8 +83,9 @@ version.
   instead of round-tripping them through platform-dependent text encoding.
 - Platform results intended for workflow artifacts now use an explicit sharing
   mode that omits the computer name, manufacturer, and model.
-- Authenticated publishing now targets a separate `winir-release` Environment
-  and always removes the materialized signing-key file from the runner.
+- Hosted publishing now targets a separate `winir-release` Environment and uses
+  a keyless default path with no `WINIR_RELEASE_SSH_KEY`; SSH artifact and tag
+  signing remain optional local maintainer capabilities.
 
 ### Verification
 
@@ -94,6 +95,9 @@ version.
   README files.
 - 64-bit elevated Windows 10 Pro build 19045 platform probe: 31 capabilities and
   17 collector plans produced valid machine-readable results.
+- GitHub-hosted Windows Server 2022/2025 passed the full test/static gate and a
+  sanitized read-only platform probe. Real Windows 11 and Server 2022 E2E are
+  planned after release; no real Server 2019/2025 E2E result is claimed.
 - Real single-file Quick acquisition: 12/12 executed stages succeeded, four
   optional stages were explicitly `NotRequested`, no isolated operation failed,
   no collection error remained, all collector-created VSS snapshots were removed,

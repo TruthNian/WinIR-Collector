@@ -10,12 +10,12 @@
 
 v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本、统一最终状态、
 原子检查点与恢复、同一 VSS 快照内的多文件证据集、NTFS 文件身份与 ADS/ACL
-元数据、版本化采集策略、Job Object 子进程树约束、可独立验证的证据包、可离线
-认证的发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见
+元数据、版本化采集策略、Job Object 子进程树约束、可独立验证的证据包、支持可选
+SSH 签名并带 GitHub OIDC 证明的可复现发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见
 [v0.1.3 架构文档](docs/V0.1.3_ARCHITECTURE.md)、
 [工程需求矩阵](docs/V0.1.3_REQUIREMENTS.md)和
 [发布验证指南](docs/RELEASE_VERIFICATION.md)。[验证记录](docs/V0.1.3_VALIDATION.md)
-明确区分本机实测、托管验证与尚未运行的授权全平台门禁。
+明确区分 Windows 10 真实管理员 E2E、托管验证与尚未进行真实平台 E2E 的 Windows 版本。
 
 ## 下载与安装
 
@@ -24,10 +24,11 @@ v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本�
 离线采集所需的文档。自动生成的 **Source code** 压缩包是面向开发者的仓库快照；
 普通使用者应优先选择版本化 ZIP。
 
-解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机
-前，应使用独立保存的 SSH allowed-signers 文件验证签名后的 `SHA256SUMS`，再运行
-`tools\Verify-WinIRRelease.ps1`。来自同一不可信下载位置的哈希只能发现损坏，不能
-认证发布者。
+解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机前，
+应使用 `tools\Verify-WinIRRelease.ps1` 验证 ZIP 与 `SHA256SUMS`；联网时还应验证
+GitHub Actions 产物证明。默认托管发布不需要 SSH 私钥；若维护者选择提供可选 SSH
+签名，则应使用独立取得的 allowed-signers 文件验证。来自同一不可信下载位置的哈希
+只能发现损坏，不能独立认证发布者。
 
 ## 项目状态与开源准备
 
@@ -39,6 +40,7 @@ WinIR Collector 目前是私有的版本化发布，采用
 - 安全问题报告：[SECURITY.md](SECURITY.md)
 - 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
+- v0.1.3 发布说明：[docs/V0.1.3_RELEASE_NOTES.md](docs/V0.1.3_RELEASE_NOTES.md)
 - 公开发布清单：[docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
 - 公开发布审计：[docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - English documentation：[README.md](README.md)
@@ -123,8 +125,11 @@ WinIR Collector 目前是私有的版本化发布，采用
 
 - 使用 64 位 Windows PowerShell 5.1 或更高版本；
 - 使用管理员权限；
-- 支持基线为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，
+- 兼容目标为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，
   以及 Windows Server 2019/2022/2025；每项能力仍会独立探测并写入包中；
+- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；GitHub 托管
+  Server 2022/2025 已通过测试和只读探针。真实 Windows 11 与 Server 2022 E2E
+  计划在发布后补测，Server 2019/2025 暂不声明真实 E2E 已通过；
 - 优先输出到 NTFS/exFAT 外置取证盘；
 - 先采集、后查杀；不要在采集前重启或运行样本；
 - 脚本默认拒绝 UNC、映射驱动器、重解析点路径和系统盘输出。

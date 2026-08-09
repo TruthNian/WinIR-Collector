@@ -1,4 +1,4 @@
-name: Build and publish authenticated release
+name: Build and publish attested release
 
 on:
   push:
@@ -16,22 +16,44 @@ jobs:
     runs-on: windows-2025
     environment: winir-release
     steps:
-      - name: Check out the signed tag
+      - name: Check out the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Verify tag identity and version
+      - name: Verify annotated tag identity and version
         shell: powershell
         run: |
-          $allowedSigners = Join-Path $env:GITHUB_WORKSPACE 'release-trust\maintainers.allowed_signers'
-          & git -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$allowedSigners" verify-tag $env:GITHUB_REF_NAME
-          if ($LASTEXITCODE -ne 0) { throw 'Release tag signature verification failed.' }
+          $tagRef = 'refs/tags/' + $env:GITHUB_REF_NAME
+          $tagType = [string](& git cat-file -t $tagRef)
+          if (($LASTEXITCODE -ne 0) -or ($tagType.Trim() -cne 'tag')) {
+            throw 'Release tags must be annotated tags.'
+          }
+          $tagText = [string]::Join("`n", @(& git cat-file tag $tagRef))
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to read the release tag object.' }
+          if ($tagText.Contains('-----BEGIN SSH SIGNATURE-----')) {
+            $allowedSigners = Join-Path $env:GITHUB_WORKSPACE 'release-trust\maintainers.allowed_signers'
+            & git -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$allowedSigners" verify-tag $env:GITHUB_REF_NAME
+            if ($LASTEXITCODE -ne 0) { throw 'Optional SSH release tag signature verification failed.' }
+          }
+          elseif ($tagText -match '-----BEGIN [^-]*SIGNATURE-----') {
+            throw 'The release tag contains an unsupported signature format.'
+          }
+          $sourceCommit = [string](& git rev-list -n 1 $tagRef)
+          if (($LASTEXITCODE -ne 0) -or ($sourceCommit.Trim() -notmatch '^[A-Fa-f0-9]{40}$')) {
+            throw 'Unable to resolve the release tag source commit.'
+          }
+          $sourceCommit = $sourceCommit.Trim().ToLowerInvariant()
+          $checkedOutCommit = ([string](& git rev-parse HEAD)).Trim().ToLowerInvariant()
+          if (($LASTEXITCODE -ne 0) -or ($checkedOutCommit -cne $sourceCommit)) {
+            throw 'The checked-out commit differs from the release tag target.'
+          }
           $collector = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'Invoke-WinIRCollector.ps1'))
           $version = [regex]::Match($collector, '(?m)^\$CollectorVersion = ''([^'']+)''\s*$').Groups[1].Value
           if ($env:GITHUB_REF_NAME -cne ('v' + $version)) {
             throw "Tag $env:GITHUB_REF_NAME does not match collector version $version."
           }
+          "WINIR_RELEASE_SOURCE_COMMIT=$sourceCommit" | Out-File -FilePath $env:GITHUB_ENV -Encoding ascii -Append
 
       - name: Run release-gate tests and analyzer
         shell: powershell
@@ -47,36 +69,24 @@ jobs:
             throw "PSScriptAnalyzer returned $($findings.Count) gated finding(s)."
           }
 
-      - name: Materialize protected release signing key
-        shell: powershell
-        env:
-          WINIR_RELEASE_SSH_KEY: ${{ secrets.WINIR_RELEASE_SSH_KEY }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINIR_RELEASE_SSH_KEY)) {
-            throw 'WINIR_RELEASE_SSH_KEY is required for an authenticated release.'
-          }
-          $keyPath = Join-Path $env:RUNNER_TEMP 'winir-release-signing-key'
-          [IO.File]::WriteAllText($keyPath, ($env:WINIR_RELEASE_SSH_KEY.Trim() + "`n"), (New-Object Text.ASCIIEncoding))
-          & icacls.exe $keyPath /inheritance:r /grant:r ('{0}:(R)' -f $env:USERNAME) | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to restrict release key ACL.' }
-          "WINIR_RELEASE_KEY_PATH=$keyPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding ascii -Append
-
-      - name: Build deterministic signed release
+      - name: Build deterministic release
         shell: powershell
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          & "$env:GITHUB_WORKSPACE\build\New-WinIRRelease.ps1" `
+          $result = @(& "$env:GITHUB_WORKSPACE\build\New-WinIRRelease.ps1" `
             -OutputDirectory (Join-Path $env:GITHUB_WORKSPACE 'dist') `
             -Version $version `
-            -SourceCommit $env:GITHUB_SHA `
-            -SshSigningKeyPath $env:WINIR_RELEASE_KEY_PATH `
-            -SshSigningIdentity '77007515+TruthNian@users.noreply.github.com'
+            -SourceCommit $env:WINIR_RELEASE_SOURCE_COMMIT |
+              Where-Object { $null -ne $_.PSObject.Properties['ZipPath'] })
+          if (($result.Count -ne 1) -or $result[0].Signed) {
+            throw 'The default hosted release must produce exactly one keyless release result.'
+          }
           $zipPath = Join-Path $env:GITHUB_WORKSPACE ("dist\WinIR-Collector-v{0}.zip" -f $version)
-          & "$env:GITHUB_WORKSPACE\tools\Verify-WinIRRelease.ps1" `
-            -ReleaseZipPath $zipPath `
-            -AllowedSignersPath (Join-Path $env:GITHUB_WORKSPACE 'release-trust\maintainers.allowed_signers') `
-            -SignerIdentity '77007515+TruthNian@users.noreply.github.com' `
-            -RequireSshSignature
+          $signaturePath = Join-Path $env:GITHUB_WORKSPACE 'dist\SHA256SUMS.sig'
+          if (Test-Path -LiteralPath $signaturePath) {
+            throw 'The default hosted release unexpectedly produced an SSH signature.'
+          }
+          & "$env:GITHUB_WORKSPACE\tools\Verify-WinIRRelease.ps1" -ReleaseZipPath $zipPath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Attest release artifacts with GitHub OIDC
@@ -100,20 +110,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          & gh release create $env:GITHUB_REF_NAME (Get-ChildItem -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'dist') -File | ForEach-Object { $_.FullName }) --verify-tag --generate-notes --title ("WinIR Collector {0}" -f $env:GITHUB_REF_NAME)
+          $notesPath = Join-Path $env:GITHUB_WORKSPACE 'docs\V0.1.3_RELEASE_NOTES.md'
+          & gh release create $env:GITHUB_REF_NAME (Get-ChildItem -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'dist') -File | ForEach-Object { $_.FullName }) --verify-tag --notes-file $notesPath --title ("WinIR Collector {0}" -f $env:GITHUB_REF_NAME)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Remove protected release signing key
-        if: always()
-        shell: powershell
-        run: |
-          $keyPath = if ([string]::IsNullOrWhiteSpace($env:WINIR_RELEASE_KEY_PATH)) {
-            Join-Path $env:RUNNER_TEMP 'winir-release-signing-key'
-          }
-          else {
-            [string]$env:WINIR_RELEASE_KEY_PATH
-          }
-          if ((-not [string]::IsNullOrWhiteSpace($keyPath)) -and
-              (Test-Path -LiteralPath $keyPath -PathType Leaf)) {
-            Remove-Item -LiteralPath $keyPath -Force
-          }

@@ -20,7 +20,7 @@ Describe 'GitHub workflow integrity and evidence boundaries' {
         $testRunner | Should Not Match 'Sort-Object\s+Version\s+-Descending'
     }
 
-    It 'uses the current attestation permission model and release subject set' {
+    It 'uses the current attestation permission model and a keyless default release' {
         $text = [IO.File]::ReadAllText((Join-Path $workflowDirectory 'release.yml'))
         $text | Should Match '(?m)^\s*id-token:\s*write\s*$'
         $text | Should Match '(?m)^\s*attestations:\s*write\s*$'
@@ -28,7 +28,11 @@ Describe 'GitHub workflow integrity and evidence boundaries' {
         $text | Should Match '(?m)^\s*environment:\s*winir-release\s*$'
         $text | Should Match 'actions/attest@[a-f0-9]{40}'
         $text | Should Not Match 'attest-build-provenance@'
-        $text | Should Match '(?s)Remove protected release signing key.*?if:\s*always\(\).*?Remove-Item\s+-LiteralPath\s+\$keyPath'
+        $text | Should Match 'Release tags must be annotated tags'
+        $text | Should Match 'Optional SSH release tag signature verification failed'
+        $text | Should Not Match 'WINIR_RELEASE_SSH_KEY'
+        $text | Should Not Match 'SshSigningKeyPath'
+        $text | Should Not Match 'RequireSshSignature'
         foreach ($subject in @('WinIR-Collector-\*\.zip', 'WinIR-Collector-\*\.ps1', 'WinIR-Collector-\*\.provenance\.json', 'SHA256SUMS')) {
             $text | Should Match $subject
         }

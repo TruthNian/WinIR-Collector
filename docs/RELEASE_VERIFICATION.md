@@ -1,46 +1,91 @@
-# WinIR Collector 发布、信任与离线验证指南
+# WinIR Collector 发布、来源与离线验证指南
 
-## 1. 不要把“哈希正确”误当成“发布者可信”
+## 1. v0.1.3 的默认信任模型
 
-SHA-256 能证明拿到的字节与某个哈希一致，但如果 ZIP 和哈希来自同一个被劫持位置，
-攻击者可以同时替换二者。v0.1.3 的发布信任链是：
+v0.1.3 的 GitHub 托管发布默认不持有共享私钥，也不要求
+`WINIR_RELEASE_SSH_KEY`。正式发布链为：
 
 ```text
-独立取得的 maintainer SSH 公钥/allowed-signers
-  -> 验证 SHA256SUMS.sig 的签名者身份和 winir-release namespace
+annotated Git tag 与精确 source commit/tree
+  -> GitHub Actions 在标签提交上执行测试和确定性构建
   -> SHA256SUMS 固定 ZIP、单文件采集器和外部 provenance
-  -> release verifier 重算每个 ZIP payload，并核对源 commit/tree/版本
-  -> 可选 GitHub OIDC attestation 提供第二条平台侧构建声明
+  -> 离线验证器重算全部发布物、ZIP payload 和来源身份
+  -> GitHub OIDC artifact attestation 绑定仓库、workflow、提交和产物
 ```
 
-发布包内附带的 `release-trust/maintainers.allowed_signers` 便于查看和轮换，但它和 ZIP
-来自同一信任域，不能作为首次信任的唯一来源。首次使用前，应通过组织密钥目录、
-线下指纹、已认证网站或其他独立通道固定维护者 SSH 公钥。
+这个模型区分两种结论：
 
-## 2. 发布物集合
+- 离线 `SHA256SUMS` 与验证器证明文件内部一致、来源声明一致且没有被意外修改；
+- GitHub OIDC attestation 在 GitHub 信任域内证明产物来自指定仓库、工作流和提交。
 
-`build/New-WinIRRelease.ps1` 生成且 `SHA256SUMS` 必须精确覆盖三项：
+从同一下载位置同时取得 ZIP 和哈希，不能独立认证发布者。如果使用场景要求不依赖 GitHub 的
+离线发布者身份认证，维护者可以另行启用第 5 节的可选 SSH 签名。
 
-- `WinIR-Collector-v0.1.3.zip`：包含工具、schema、策略、文档和 provenance；
-- `WinIR-Collector-v0.1.3.ps1`：可直接部署的单文件采集器；
-- `WinIR-Collector-v0.1.3.provenance.json`：与 ZIP 内 provenance 字节一致。
+## 2. 默认与可选发布物
 
-另有：
+`build/New-WinIRRelease.ps1` 的默认无签名输出包含四个文件：
 
-- `SHA256SUMS`：三项发布物的 SHA-256；
-- `SHA256SUMS.sig`：SSH 分离签名，namespace 固定为 `winir-release`；
-- Git tag `v0.1.3`：应为 SSH 签名的 annotated tag；
-- GitHub workflow attestation：发布流水线运行时使用 OIDC 生成。
+- `WinIR-Collector-v0.1.3.zip`：完整操作员包；
+- `WinIR-Collector-v0.1.3.ps1`：可直接部署的自包含单文件采集器；
+- `WinIR-Collector-v0.1.3.provenance.json`：与 ZIP 内 provenance 字节一致；
+- `SHA256SUMS`：精确覆盖上述三个版本化产物。
 
-验证器拒绝多余/缺失的哈希条目、大小写冲突、路径穿越、异常压缩比、总解压量超限、
-未声明 payload、payload 哈希/长度不一致、外部/内嵌文件不一致、dirty 正式发布、版本与
-tag 不一致，以及 source commit/tree 格式错误。
+若显式传入 `-SshSigningKeyPath` 和 `-SshSigningIdentity`，还会生成可选的
+`SHA256SUMS.sig`，namespace 固定为 `winir-release`。Git tag 可以是普通 annotated tag；
+维护者也可以在受控本地环境创建 SSH-signed annotated tag。默认 GitHub workflow 接受未签名
+annotated tag；若 tag 中存在 SSH 签名，则使用仓库信任目录验证并对无效签名 fail closed。
 
-## 3. 操作员离线验证
+验证器拒绝多余或缺失的哈希条目、大小写冲突、路径穿越、异常压缩比、总解压量超限、未声明
+payload、payload 哈希/长度不一致、外部与嵌入文件不一致、dirty 正式发布、版本/tag 不一致，
+以及 source commit/tree 格式错误。
 
-1. 把发布目录和通过独立信任通道取得的 allowed-signers 文件放到离线验证主机。
-2. 不要先运行采集脚本。
-3. 执行：
+## 3. 默认离线验证
+
+把四个默认发布物放在同一目录。不要先运行采集器，先执行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ".\tools\Verify-WinIRRelease.ps1" `
+  -ReleaseZipPath ".\WinIR-Collector-v0.1.3.zip" `
+  -HashManifestPath ".\SHA256SUMS"
+```
+
+成功输出必须至少包含：
+
+- `Verified: True`；
+- `Version: 0.1.3`；
+- `DirtyBuild: False`；
+- `SignatureVerified: False`（默认无签名发布的预期值）；
+- 预期的 source commit、source tree、ZIP SHA-256 和条目数。
+
+`SignatureVerified: False` 在默认模式下表示没有执行独立 SSH 身份认证，并不表示哈希或 payload
+验证失败。任何其他身份或内容字段不符合预期时都应停止部署。
+
+## 4. GitHub OIDC 产物证明
+
+联网且已通过 GitHub CLI 登录时，可以验证正式工作流生成的证明：
+
+```powershell
+gh attestation verify ".\WinIR-Collector-v0.1.3.zip" `
+  --repo "TruthNian/WinIR-Collector"
+```
+
+对单文件采集器和外部 provenance 也可执行同样命令。OIDC 证明是平台侧来源证明，不替代本地
+ZIP payload 验证；推荐先执行第 3 节，再验证 attestation。
+
+## 5. 可选 SSH 发布签名
+
+需要独立离线发布者身份认证时，维护者可以在受控机器构建：
+
+```powershell
+& .\build\New-WinIRRelease.ps1 `
+  -OutputDirectory .\dist `
+  -Version 0.1.3 `
+  -SshSigningKeyPath "X:\MaintainerKeys\winir-release" `
+  -SshSigningIdentity "maintainer@example.invalid"
+```
+
+验证方必须通过与发布下载不同的信任通道取得 allowed-signers 文件，然后执行：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
@@ -49,24 +94,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -HashManifestPath ".\SHA256SUMS" `
   -SignaturePath ".\SHA256SUMS.sig" `
   -AllowedSignersPath "X:\IndependentTrust\winir.allowed_signers" `
-  -SignerIdentity "77007515+TruthNian@users.noreply.github.com" `
+  -SignerIdentity "maintainer@example.invalid" `
   -RequireSshSignature
 ```
 
-成功输出必须同时包含：
+此时必须得到 `SignatureVerified: True`。与 ZIP 同源下载的 allowed-signers 副本不能单独建立
+首次信任。不要在测试、构建或日志中输出私钥内容；不要把个人登录密钥默认复制到 CI。
 
-- `Verified: True`；
-- `Version: 0.1.3`；
-- `DirtyBuild: False`；
-- `SignatureVerified: True`；
-- 预期的 source commit/tree 与 ZIP SHA-256。
+可选 SSH-signed tag 示例：
 
-任一字段不符合预期时停止部署。不要用 `-AllowDirtyBuild` 验证正式发布；该参数只用于
-开发测试 fixture。
+```powershell
+git -c gpg.format=ssh tag -s `
+  -u "X:/MaintainerKeys/winir-release" `
+  -m "WinIR Collector v0.1.3" v0.1.3
+```
 
-## 4. 维护者构建与签名
+## 6. 维护者默认构建流程
 
-正式构建要求工作树干净、版本元数据已是 0.1.3、所有门禁通过：
+正式构建要求工作树干净、源码版本为 0.1.3、所有门禁通过：
 
 ```powershell
 & .\tests\Run-Tests.ps1
@@ -79,71 +124,28 @@ if ($findings.Count -gt 0) { throw "Analyzer gate failed" }
 
 & .\build\New-WinIRRelease.ps1 `
   -OutputDirectory .\dist `
-  -Version 0.1.3 `
-  -SshSigningKeyPath "X:\MaintainerKeys\winir-release" `
-  -SshSigningIdentity "77007515+TruthNian@users.noreply.github.com"
+  -Version 0.1.3
 ```
 
-然后用**不依赖构建输出目录的** allowed-signers 副本执行第 3 节验证。正式 tag：
+默认发布目录不应出现 `SHA256SUMS.sig`。同一源码树在相同 Windows/.NET/PowerShell 压缩实现中
+重复构建时，ZIP、单文件采集器、provenance 和 `SHA256SUMS` 应逐字节一致。
 
-```powershell
-git -c gpg.format=ssh tag -s `
-  -u "X:/MaintainerKeys/winir-release" `
-  -m "WinIR Collector v0.1.3" v0.1.3
+ZIP 条目按路径排序并使用固定的 1980-01-01 时间戳；provenance 的来源时间取自 Git commit，
+不是当前时钟。跨 Windows/.NET 压缩实现可能产生不同的合法压缩字节，因此跨环境审计还应比较
+每个 payload 的长度/哈希和 source commit/tree。
 
-git -c gpg.format=ssh `
-  -c gpg.ssh.allowedSignersFile="X:/IndependentTrust/winir.allowed_signers" `
-  verify-tag v0.1.3
-```
+## 7. 密钥轮换与未来启用
 
-不要在测试、构建或验证脚本中输出私钥内容。CI 使用专用、最小权限的发布密钥；若
-密钥需要交互式 passphrase，必须通过受控 agent/签名服务处理，不能把 passphrase
-拼到命令行或日志。当前自动流水线要求在受保护的 `winir-release` GitHub Environment
-中配置可非交互使用的 `WINIR_RELEASE_SSH_KEY`，并由 required reviewer 批准部署。
+默认 keyless 发布没有需要在多台开发设备间同步的发布私钥。未来启用可选 SSH 身份认证时：
 
-## 5. 可重复构建的准确含义
+1. 使用专用发布密钥，不复用 GitHub 登录或服务器登录密钥；
+2. 独立发布公钥和指纹；
+3. 只在受控发布设备或审批后的签名服务中保存私钥；
+4. 泄露时停止使用、撤销信任并重新构建/签名受影响版本；
+5. 历史公钥可以保留用于审计，但不得继续被当前 allowed-signers 接受。
 
-release ZIP 对条目排序并把每项时间固定为 1980-01-01；provenance 的源时间来自 Git
-commit，而不是当前时钟。同一源树在同一 Windows/.NET/PowerShell 压缩实现中重复构建，
-测试要求 ZIP、单文件采集器和 provenance 哈希相同。
+## 8. 采集回执与发布来源是不同信任链
 
-不同 Windows/.NET 压缩实现可能产生不同的合法压缩字节，即使解压后的 payload 完全
-相同。因此跨环境审计应首先比较 provenance 中每个 payload 的长度/哈希和嵌入的源
-commit/tree；只有在构建镜像和压缩运行时也固定时，才要求 ZIP 自身逐字节相同。
-
-## 6. 密钥轮换与吊销
-
-allowed-signers 每行以 signer identity 开头，后接 SSH 公钥类型与公钥。轮换流程：
-
-1. 通过独立通道发布新公钥和指纹；
-2. 在一个过渡版本中同时允许旧/新身份或公钥；
-3. 用旧信任链签名该过渡版本，并记录轮换原因；
-4. 确认验证方更新后，从仓库和独立信任目录移除旧公钥；
-5. 若旧密钥疑似泄露，立即停止使用，撤销尚未验证的发布并重新构建/签名；
-6. Git 历史中的旧公钥不是秘密，但不得继续被当前 allowed-signers 接受。
-
-## 7. 采集包回执与发布签名是两条不同链
-
-发布 SSH 签名认证“哪位维护者发布了采集器”。采集回执 CMS 签名认证“哪张案件/组织
-证书签署了某次已验证 ZIP 的最终状态”。二者不能互相替代。
-
-采集时可指定：
-
-```powershell
--ReceiptSigningCertificateThumbprint "<SHA1 thumbprint>" `
--ReceiptSigningCertificateStoreLocation CurrentUser
-```
-
-验证时应加入案件信任固定值：
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass `
-  -File ".\tools\Verify-WinIRPackage.ps1" `
-  -ZipPath "E:\Evidence\case.zip" `
-  -TrustedSignerCertificatePath "X:\CaseTrust\collector-signer.cer" `
-  -RequireSignedReceipt `
-  -RequirePinnedSigner
-```
-
-不要仅因为 Windows 链构建成功就信任任意签名证书；案件流程应固定允许的证书或
-thumbprint，并记录证书有效期、用途与轮换。
+发布来源证明回答“哪个仓库/工作流或维护者发布了采集器”。采集回执 CMS 签名回答“哪个案件或
+组织证书签署了某次已验证证据 ZIP 的最终状态”。二者不能互相替代。需要认证采集回执时仍应使用
+`-ReceiptSigningCertificateThumbprint`，并在包验证时固定预期证书或 thumbprint。

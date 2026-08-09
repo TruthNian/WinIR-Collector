@@ -3,6 +3,8 @@
 Use this checklist before changing WinIR Collector from private to public.
 Evidence and unresolved owner decisions are recorded in
 [`V0.1.3_PUBLICATION_AUDIT.md`](V0.1.3_PUBLICATION_AUDIT.md).
+A private versioned GitHub Release may be created without asserting that this
+public-visibility checklist is complete.
 
 ## Legal and project identity
 

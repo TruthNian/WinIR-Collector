@@ -84,10 +84,12 @@ Any platform result uploaded outside the dedicated lab must be generated with
 computer name, manufacturer, and model while retaining the operating-system,
 PowerShell, capability, and collector-planning evidence required for review.
 
-Authenticated publishing must use the separate `winir-release` GitHub
-Environment with required reviewers and an environment-scoped
-`WINIR_RELEASE_SSH_KEY`. Do not place the release key in a pull-request workflow
-or expose it to an untrusted ref.
+Hosted publishing uses the separate `winir-release` GitHub Environment and a
+keyless default workflow: deterministic artifacts, `SHA256SUMS`, source
+provenance, and GitHub OIDC attestation do not require a shared private key.
+Maintainers may optionally create SSH-signed manifests or annotated tags from a
+controlled local environment. An optional private signing key must never be
+placed in a pull-request workflow or exposed to an untrusted ref.
 
 Protocol or schema changes must update `schemas/COMPATIBILITY.md`, fixtures,
 verifier behavior, both README files, the changelog, and the release requirements

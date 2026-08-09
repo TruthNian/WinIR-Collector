@@ -10,13 +10,15 @@ Current version: `0.1.3`
 v0.1.3 is a protocol and reliability release. It adds truthful source-level
 coverage, one final status model, atomic checkpoint/resume, snapshot-coherent
 artifact sets, NTFS provenance, versioned collection policies, Job Object child
-process containment, independently verifiable packages, authenticated release
-artifacts, and a bounded offline analyzer. See
+process containment, independently verifiable packages, reproducible release
+artifacts with optional SSH signatures and GitHub OIDC attestation, and a
+bounded offline analyzer. See
 [the v0.1.3 architecture](docs/V0.1.3_ARCHITECTURE.md),
 [engineering requirements](docs/V0.1.3_REQUIREMENTS.md), and
 [release verification guide](docs/RELEASE_VERIFICATION.md). The
-[validation record](docs/V0.1.3_VALIDATION.md) separates locally observed and
-hosted validation from the authorized full-platform gates that have not yet run.
+[validation record](docs/V0.1.3_VALIDATION.md) separates the real Windows 10
+Administrator E2E result, hosted validation, and Windows versions that have not
+received real-platform E2E testing.
 
 ## Download and install
 
@@ -27,10 +29,14 @@ automatically generated **Source code** archives are repository snapshots for
 developers; the versioned ZIP is the recommended package for operators.
 
 After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell.
-Before transferring it to an investigation host, verify signed `SHA256SUMS`
-against an independently trusted SSH allowed-signers file and then run
-`tools\Verify-WinIRRelease.ps1`. A checksum obtained from the same untrusted
-download location detects corruption but does not authenticate the publisher.
+Before transferring it to an investigation host, run
+`tools\Verify-WinIRRelease.ps1` against the ZIP and `SHA256SUMS`; when online,
+also verify the GitHub Actions artifact attestation. The default hosted release
+does not require a private SSH release key. Optional SSH signatures can be
+verified with an independently trusted allowed-signers file when a maintainer
+chooses to provide one. A checksum obtained from the same untrusted download
+location detects corruption but does not independently authenticate the
+publisher.
 
 ## Project status and open-source readiness
 
@@ -43,6 +49,7 @@ maintainer completes the preparation needed for a future public release.
 - Security reporting policy: [SECURITY.md](SECURITY.md)
 - Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Version history: [CHANGELOG.md](CHANGELOG.md)
+- v0.1.3 release notes: [docs/V0.1.3_RELEASE_NOTES.md](docs/V0.1.3_RELEASE_NOTES.md)
 - Public-release checklist: [docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
 - Publication audit: [docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
@@ -126,10 +133,14 @@ cannot silently crowd out every document, archive, or other delivery artifact.
 
 - Run from a **64-bit Administrator PowerShell** session on Windows PowerShell
   5.1 or later.
-- The supported baseline is 64-bit Windows 10 version 1809/build 17763 or later,
-  Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is still
+- The compatibility target is 64-bit Windows 10 version 1809/build 17763 or
+  later, Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is
   probed and recorded independently; an OS label never implies that every
   optional source is available.
+- v0.1.3 real Administrator E2E validation has passed on Windows 10 Pro build
+  19045. GitHub-hosted Windows Server 2022/2025 passed tests and a read-only
+  probe. Real Windows 11 and Server 2022 E2E are planned after release;
+  Server 2019/2025 real E2E have not been claimed.
 - Prefer a local NTFS or exFAT external evidence drive.
 - Collect before cleanup, rebooting, AV scans, or sample execution whenever the
   incident procedure permits.

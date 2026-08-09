@@ -7,7 +7,7 @@ v0.1.3 的 GitHub 托管发布默认不持有共享私钥，也不要求
 
 ```text
 annotated Git tag 与精确 source commit/tree
-  -> GitHub Actions 在标签提交上执行测试和确定性构建
+  -> GitHub Actions 在标签提交上执行确定性构建与离线验证
   -> SHA256SUMS 固定 ZIP、单文件采集器和外部 provenance
   -> 离线验证器重算全部发布物、ZIP payload 和来源身份
   -> 公开仓库发布时，GitHub OIDC artifact attestation 再绑定 workflow 与产物

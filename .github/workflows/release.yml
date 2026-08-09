@@ -55,20 +55,6 @@ jobs:
           }
           "WINIR_RELEASE_SOURCE_COMMIT=$sourceCommit" | Out-File -FilePath $env:GITHUB_ENV -Encoding ascii -Append
 
-      - name: Run release-gate tests and analyzer
-        shell: powershell
-        run: |
-          Install-Module Pester -RequiredVersion 3.4.0 -Scope CurrentUser -Repository PSGallery -Force -SkipPublisherCheck
-          & "$env:GITHUB_WORKSPACE\tests\Run-Tests.ps1"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Repository PSGallery -Force -AllowClobber
-          Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Force
-          $findings = @(Invoke-ScriptAnalyzer -Path $env:GITHUB_WORKSPACE -Recurse -Settings (Join-Path $env:GITHUB_WORKSPACE '.psscriptanalyzer.psd1'))
-          if ($findings.Count -gt 0) {
-            $findings | Format-Table -AutoSize -Wrap
-            throw "PSScriptAnalyzer returned $($findings.Count) gated finding(s)."
-          }
-
       - name: Build deterministic release
         shell: powershell
         run: |

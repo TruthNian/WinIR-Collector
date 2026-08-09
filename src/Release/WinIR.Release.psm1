@@ -57,13 +57,26 @@ function Invoke-WinIRReleaseNativeProcess {
     $process = New-Object Diagnostics.Process
     $process.StartInfo = $startInfo
     try {
-        if (-not $process.Start()) { throw "Unable to start native release process: $FilePath" }
-        $standardInputStream = $process.StandardInput.BaseStream
+        $originalConsoleInputEncoding = [Console]::InputEncoding
+        try {
+            # Windows PowerShell constructs redirected standard input while
+            # Process.Start runs. A BOM-capable console encoding causes that
+            # writer to add a preamble before binary stdin, corrupting the
+            # signed payload. Start with a no-BOM encoding and immediately
+            # restore the process-wide setting after capturing the writer.
+            [Console]::InputEncoding = New-Object Text.UTF8Encoding($false)
+            if (-not $process.Start()) { throw "Unable to start native release process: $FilePath" }
+            $standardInputWriter = $process.StandardInput
+        }
+        finally {
+            [Console]::InputEncoding = $originalConsoleInputEncoding
+        }
+        $standardInputStream = $standardInputWriter.BaseStream
         if ($inputBytes.Length -gt 0) {
             $standardInputStream.Write($inputBytes, 0, $inputBytes.Length)
         }
         $standardInputStream.Flush()
-        $standardInputStream.Close()
+        $standardInputWriter.Close()
         $stdoutTask = $process.StandardOutput.ReadToEndAsync()
         $stderrTask = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {

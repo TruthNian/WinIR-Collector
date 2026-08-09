@@ -29,8 +29,16 @@ Describe 'Reproducible and authentic release bundle' {
             $stdinProbeHasher.Dispose()
         }
         $stdinProbeCommand = '$inputStream=[Console]::OpenStandardInput();$hasher=[Security.Cryptography.SHA256]::Create();try{$hash=$hasher.ComputeHash($inputStream)}finally{$hasher.Dispose();$inputStream.Dispose()};[BitConverter]::ToString($hash).Replace(''-'','''')'
-        $stdinProbe = Invoke-WinIRReleaseNativeProcess -FilePath (Get-Command powershell.exe).Source -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', $stdinProbeCommand) -StandardInputBytes $stdinProbeBytes
-        $stdinProbe.StdOut.Trim() | Should Be $expectedStdinHash
+        $originalConsoleInputEncoding = [Console]::InputEncoding
+        try {
+            [Console]::InputEncoding = New-Object Text.UTF8Encoding($true)
+            $stdinProbe = Invoke-WinIRReleaseNativeProcess -FilePath (Get-Command powershell.exe).Source -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', $stdinProbeCommand) -StandardInputBytes $stdinProbeBytes
+            $stdinProbe.StdOut.Trim() | Should Be $expectedStdinHash
+            [Console]::InputEncoding.GetPreamble().Length | Should Be 3
+        }
+        finally {
+            [Console]::InputEncoding = $originalConsoleInputEncoding
+        }
         { Invoke-WinIRReleaseNativeProcess -FilePath (Get-Command powershell.exe).Source -StandardInputText 'x' -StandardInputBytes ([byte[]](0x78)) } | Should Throw
 
         $identity = 'release-test@winir.invalid'

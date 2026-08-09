@@ -53,8 +53,12 @@ if ([string]::IsNullOrWhiteSpace($RepositoryUri)) {
 if ([string]::IsNullOrWhiteSpace($RepositoryUri)) {
     throw 'RepositoryUri is required when the checked-out repository has no origin URL.'
 }
-if ([string]::IsNullOrWhiteSpace($SshSigningIdentity)) {
-    $SshSigningIdentity = ([string](& git -C $repositoryRoot config --get user.email)).Trim()
+if ((-not [string]::IsNullOrWhiteSpace($SshSigningKeyPath)) -and
+    [string]::IsNullOrWhiteSpace($SshSigningIdentity)) {
+    $configuredIdentity = @(& git -C $repositoryRoot config --get user.email)
+    if (($LASTEXITCODE -eq 0) -and ($configuredIdentity.Count -gt 0)) {
+        $SshSigningIdentity = ([string]$configuredIdentity[0]).Trim()
+    }
 }
 
 $releaseName = "WinIR-Collector-v$Version"

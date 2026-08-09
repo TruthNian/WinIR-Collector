@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/analysis-report-1.0.0.json",
+  "title": "WinIR immutable-package offline analysis report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "analyzer", "sourcePackage", "verification", "facts", "inferences", "unknowns", "recommendations", "exports"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "analyzer": {
+      "type": "object",
+      "required": ["name", "version", "generatedUtc", "networkAccess", "rawEvidenceMutation"]
+    },
+    "sourcePackage": {
+      "type": "object",
+      "required": ["path", "sha256", "receiptPath", "receiptSHA256", "runId", "caseId", "host"]
+    },
+    "verification": {
+      "type": "object",
+      "required": ["integrity", "signatureStatus", "overallStatus", "warnings"]
+    },
+    "facts": { "type": "array" },
+    "inferences": { "type": "array" },
+    "unknowns": { "type": "array" },
+    "recommendations": { "type": "array" },
+    "exports": {
+      "type": "object",
+      "required": ["timelineJsonl", "timelineCsv", "entitiesJsonl", "relationshipsJsonl", "relationshipsCsv", "findingsJsonl", "gapsCsv", "stixBundle", "safePreviews", "analysisManifest"]
+    }
+  }
+}

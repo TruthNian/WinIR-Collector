@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/capability-matrix-1.0.0.json",
+  "title": "WinIR host capability and support matrix",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "runId", "generatedUtc", "supportPolicy", "capabilities"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "runId": { "type": "string", "minLength": 1 },
+    "generatedUtc": { "type": "string", "format": "date-time" },
+    "supportPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["SchemaVersion", "PolicyVersion", "State", "Caption", "BuildNumber", "ProductType", "PlatformClass", "PowerShellVersion", "Is64BitOperatingSystem", "Is64BitProcess", "Reasons"],
+      "properties": {
+        "SchemaVersion": { "const": "1.0.0" },
+        "PolicyVersion": { "const": "WinIR-Windows-Support/1.0.0" },
+        "State": { "enum": ["Supported", "Unsupported"] },
+        "Caption": { "type": "string", "maxLength": 512 },
+        "BuildNumber": { "type": "integer", "minimum": 0 },
+        "ProductType": { "type": "integer", "enum": [1, 2, 3] },
+        "PlatformClass": { "enum": ["Client", "Server"] },
+        "PowerShellVersion": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "Is64BitOperatingSystem": { "type": "boolean" },
+        "Is64BitProcess": { "type": "boolean" },
+        "Reasons": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["SchemaVersion", "CapabilityId", "State", "Evidence", "Version", "ObservedUtc"],
+        "properties": {
+          "SchemaVersion": { "const": "1.0.0" },
+          "CapabilityId": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{2,95}$" },
+          "State": { "enum": ["Available", "Unavailable", "Unknown"] },
+          "Evidence": { "type": "string" },
+          "Version": { "type": "string" },
+          "ObservedUtc": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

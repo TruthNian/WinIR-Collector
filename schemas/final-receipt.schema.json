@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/final-receipt-1.0.0.json",
+  "title": "WinIR authoritative external final receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "caseId",
+    "host",
+    "collectorVersion",
+    "sourceCommit",
+    "generatedUtc",
+    "finalStatus",
+    "package",
+    "authenticity"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "caseId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "host": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operator": {
+      "type": "string"
+    },
+    "collectorVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceCommit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generatedUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finalStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "SchemaVersion",
+        "AcquisitionStatus",
+        "PackageStatus",
+        "AuthenticityStatus",
+        "OverallStatus",
+        "CleanupStatus",
+        "ExitCode"
+      ],
+      "properties": {
+        "SchemaVersion": {
+          "const": "1.0.0"
+        },
+        "AcquisitionStatus": {
+          "enum": [
+            "COMPLETE",
+            "COMPLETED_WITH_BOUNDS",
+            "PARTIAL"
+          ]
+        },
+        "PackageStatus": {
+          "enum": [
+            "VERIFIED",
+            "FAILED"
+          ]
+        },
+        "AuthenticityStatus": {
+          "enum": [
+            "VERIFIED",
+            "UNSIGNED",
+            "FAILED",
+            "PENDING"
+          ]
+        },
+        "OverallStatus": {
+          "enum": [
+            "COMPLETE",
+            "COMPLETED_WITH_BOUNDS",
+            "PARTIAL",
+            "FAILED"
+          ]
+        },
+        "CleanupStatus": {
+          "enum": [
+            "OK",
+            "WARNING"
+          ]
+        },
+        "ExitCode": {
+          "type": "integer",
+          "enum": [
+            0,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    "acquisition": {
+      "type": "object"
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "VERIFIED",
+            "FAILED"
+          ]
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "entryCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "verification": {
+          "type": "string"
+        },
+        "coverageJsonSHA256": {
+          "type": "string",
+          "pattern": "^$|^[A-Fa-f0-9]{64}$"
+        },
+        "hashCatalogSHA256": {
+          "type": "string",
+          "pattern": "^$|^[A-Fa-f0-9]{64}$"
+        },
+        "intendedFileName": {
+          "type": "string"
+        },
+        "errorType": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      }
+    },
+    "toolComponents": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "staging": {
+      "type": "object"
+    },
+    "stagingRetained": {
+      "type": "boolean"
+    },
+    "authenticity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "receiptSignatureStatus"
+      ],
+      "properties": {
+        "receiptSignatureStatus": {
+          "enum": [
+            "CMS_DETACHED",
+            "UNSIGNED_DEVELOPMENT_BUILD",
+            "SIGNATURE_FAILED"
+          ]
+        },
+        "signatureFile": {
+          "type": "string"
+        },
+        "signatureFormat": {
+          "type": "string"
+        },
+        "signerThumbprint": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{40,128}$"
+        },
+        "signerSubject": {
+          "type": "string"
+        },
+        "integritySidecar": {
+          "type": "string"
+        },
+        "caution": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

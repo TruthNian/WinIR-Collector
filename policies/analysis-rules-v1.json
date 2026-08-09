@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.0.0",
+  "rulePackId": "winir-analysis-rules-2026.08",
+  "version": "1.0.0",
+  "description": "Conservative offline review rules. Every match is an inference requiring analyst validation, never an automatic maliciousness verdict.",
+  "rules": [
+    {
+      "ruleId": "persistence.fileless-reference",
+      "title": "Fileless persistence-capable reference requires review",
+      "description": "A structured persistence source contains an inline, encoded, or otherwise fileless reference. Legitimate administration and software management can produce the same pattern.",
+      "targetDataSet": "Persistence",
+      "confidence": "Medium",
+      "conditions": [
+        { "field": "Fileless", "operator": "equals", "value": "True", "caseSensitive": false }
+      ],
+      "recommendation": "Correlate the source with process, account, event-log, signer, and change-time evidence before assigning intent."
+    },
+    {
+      "ruleId": "persistence.remote-reference",
+      "title": "Persistence-capable source references a remote resource",
+      "description": "A service, task, startup, or WMI reference points to a remote URL or protocol payload. This is a review lead, not proof of compromise.",
+      "targetDataSet": "Persistence",
+      "confidence": "High",
+      "conditions": [
+        { "field": "Remote", "operator": "equals", "value": "True", "caseSensitive": false }
+      ],
+      "recommendation": "Validate the remote resource against approved administration baselines, IOC provenance, network observations, and surrounding event history."
+    },
+    {
+      "ruleId": "candidate.critical-not-collected",
+      "title": "Critical-priority file candidate was not collected",
+      "description": "The acquisition policy ranked a file candidate as critical but its final decision does not record collection.",
+      "targetDataSet": "CandidateDecisions",
+      "confidence": "High",
+      "conditions": [
+        { "field": "Tier", "operator": "equals", "value": "Critical", "caseSensitive": false },
+        { "field": "Decision", "operator": "notEquals", "value": "Collected", "caseSensitive": false }
+      ],
+      "recommendation": "Review the recorded skip reason and perform targeted recollection with adequate capacity and access if the source still exists."
+    },
+    {
+      "ruleId": "ioc.observed-match",
+      "title": "Operator-supplied indicator matched collected evidence",
+      "description": "A normalized indicator variant was observed in a collected source. Role, confidence, normalization provenance, and potential metadata conflicts must remain attached.",
+      "targetDataSet": "IndicatorMatches",
+      "confidence": "High",
+      "conditions": [
+        { "field": "IndicatorIds", "operator": "exists" }
+      ],
+      "recommendation": "Validate the match context and source integrity; do not infer maliciousness from the indicator match alone."
+    }
+  ]
+}

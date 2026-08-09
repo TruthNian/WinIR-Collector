@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/event-query-coverage-1.0.0.json",
+  "title": "WinIR configured event-query coverage ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "runId", "generatedUtc", "profile", "queries", "attempts"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "runId": { "type": "string", "minLength": 1 },
+    "generatedUtc": { "type": "string", "format": "date-time" },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profileId", "profileName", "sha256", "configuredQueryCount"],
+      "properties": {
+        "profileId": { "type": "string", "minLength": 1 },
+        "profileName": { "enum": ["Quick", "Standard", "Deep"] },
+        "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "configuredQueryCount": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "queries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["SchemaVersion", "QueryId", "Kind", "Channel", "OutputName", "Required", "State", "AttemptCount", "CollectedAttemptCount", "EmptyAttemptCount", "Bytes", "Message"],
+        "properties": {
+          "SchemaVersion": { "const": "1.0.0" },
+          "QueryId": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{2,95}$" },
+          "Kind": { "enum": ["SecurityCore", "SecurityLogons", "PriorityQuery", "Channel"] },
+          "Channel": { "type": "string", "minLength": 1 },
+          "OutputName": { "type": "string", "pattern": "^[A-Za-z0-9_. -]{1,160}\\.evtx$" },
+          "Required": { "type": "boolean" },
+          "State": { "$ref": "#/$defs/state" },
+          "AttemptCount": { "type": "integer", "minimum": 0 },
+          "CollectedAttemptCount": { "type": "integer", "minimum": 0 },
+          "EmptyAttemptCount": { "type": "integer", "minimum": 0 },
+          "Bytes": { "type": "integer", "minimum": 0 },
+          "Message": { "type": "string" }
+        }
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["SchemaVersion", "Sequence", "ProfileId", "ProfileName", "ProfileSHA256", "QueryId", "Channel", "OutputName", "XPathSHA256", "Required", "State", "Status", "Bytes", "Message", "ObservedUtc"],
+        "properties": {
+          "SchemaVersion": { "const": "1.0.0" },
+          "Sequence": { "type": "integer", "minimum": 1 },
+          "ProfileId": { "type": "string", "minLength": 1 },
+          "ProfileName": { "enum": ["Quick", "Standard", "Deep"] },
+          "ProfileSHA256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+          "QueryId": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{2,127}$" },
+          "Channel": { "type": "string", "minLength": 1 },
+          "OutputName": { "type": "string", "minLength": 1 },
+          "XPathSHA256": { "type": "string", "pattern": "^$|^[A-Fa-f0-9]{64}$" },
+          "Required": { "type": "boolean" },
+          "State": { "$ref": "#/$defs/state" },
+          "Status": { "type": "string" },
+          "ExitCode": { "type": ["integer", "null"] },
+          "Bytes": { "type": "integer", "minimum": 0 },
+          "Message": { "type": "string" },
+          "ObservedUtc": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "state": {
+      "enum": ["Collected", "Empty", "Unavailable", "Bounded", "Failed", "NotApplicable", "NotRequested"]
+    }
+  }
+}

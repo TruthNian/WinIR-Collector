@@ -5,7 +5,20 @@
 **Language:** **English** | [简体中文](README.zh-CN.md)
 
 Main entry point: `Invoke-WinIRCollector.ps1`
-Current version: `0.1.2`
+Current version: `0.1.3`
+
+v0.1.3 is a protocol and reliability release. It adds truthful source-level
+coverage, one final status model, atomic checkpoint/resume, snapshot-coherent
+artifact sets, NTFS provenance, versioned collection policies, Job Object child
+process containment, independently verifiable packages, reproducible release
+artifacts with optional SSH signatures and GitHub OIDC attestation, and a
+bounded offline analyzer. See
+[the v0.1.3 architecture](docs/V0.1.3_ARCHITECTURE.md),
+[engineering requirements](docs/V0.1.3_REQUIREMENTS.md), and
+[release verification guide](docs/RELEASE_VERIFICATION.md). The
+[validation record](docs/V0.1.3_VALIDATION.md) separates the real Windows 10
+Administrator E2E result, hosted validation, and Windows versions that have not
+received real-platform E2E testing.
 
 ## Download and install
 
@@ -16,8 +29,14 @@ automatically generated **Source code** archives are repository snapshots for
 developers; the versioned ZIP is the recommended package for operators.
 
 After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell.
-Check the SHA-256 value in the release notes before transferring the package to
-an investigation host.
+Before transferring it to an investigation host, run
+`tools\Verify-WinIRRelease.ps1` against the ZIP and `SHA256SUMS`; when online,
+also verify the GitHub Actions artifact attestation. The default hosted release
+does not require a private SSH release key. Optional SSH signatures can be
+verified with an independently trusted allowed-signers file when a maintainer
+chooses to provide one. A checksum obtained from the same untrusted download
+location detects corruption but does not independently authenticate the
+publisher.
 
 ## Project status and open-source readiness
 
@@ -30,7 +49,9 @@ maintainer completes the preparation needed for a future public release.
 - Security reporting policy: [SECURITY.md](SECURITY.md)
 - Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Version history: [CHANGELOG.md](CHANGELOG.md)
+- v0.1.3 release notes: [docs/V0.1.3_RELEASE_NOTES.md](docs/V0.1.3_RELEASE_NOTES.md)
 - Public-release checklist: [docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
+- Publication audit: [docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
 
 Never commit real incident evidence, registry hives, event logs, memory dumps,
@@ -102,14 +123,24 @@ Important review files inside the evidence package include:
 - `99_Logs\indicator_matches.tsv`
 - `99_Logs\evidence_manifest.tsv`
 
-The collector reserves capacity for uncertain but useful candidates, so a large
-number of obvious executable candidates does not crowd out every document,
-archive, or other possible delivery artifact.
+The collector reserves independent capacity for critical finalization,
+communication metadata, authorized communication content, and uncertain but
+useful candidates. Candidate policy produces exact, non-overlapping byte budgets
+without exceeding the total hard ceiling, so a flood of obvious executables
+cannot silently crowd out every document, archive, or other delivery artifact.
 
 ## Requirements and evidence-handling guidance
 
 - Run from a **64-bit Administrator PowerShell** session on Windows PowerShell
   5.1 or later.
+- The compatibility target is 64-bit Windows 10 version 1809/build 17763 or
+  later, Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is
+  probed and recorded independently; an OS label never implies that every
+  optional source is available.
+- v0.1.3 real Administrator E2E validation has passed on Windows 10 Pro build
+  19045. GitHub-hosted Windows Server 2022/2025 passed tests and a read-only
+  probe. Real Windows 11 and Server 2022 E2E are planned after release;
+  Server 2019/2025 real E2E have not been claimed.
 - Prefer a local NTFS or exFAT external evidence drive.
 - Collect before cleanup, rebooting, AV scans, or sample execution whenever the
   incident procedure permits.
@@ -194,6 +225,26 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 | `-MaxTotalMB <MiB>` | `int`; default `6144`; `2048–8192` | Total **uncompressed staging** budget, not a promised final ZIP size. The collector reserves space for packaging and records budget-based omissions. FAT/FAT32 output supports only `2048–3072` MiB. In low-impact system-volume mode the effective budget is capped at 2048 MiB. Example: `-MaxTotalMB 4096`. |
 | `-MaxRuntimeMinutes <minutes>` | `int`; default `120`; `15–480` | Best-effort runtime limit. Bounded enumerators and native child processes stop at the deadline, but a blocked Windows provider, file read, hashing operation, ZIP creation, or ZIP verification can make wall-clock time longer. Low-impact system-volume mode caps the effective limit at 60 minutes. Example: `-MaxRuntimeMinutes 90`. |
 
+### Profiles, checkpoint/resume, policy trust, and receipt signing
+
+| Parameter | Type and default | Meaning and use |
+| --- | --- | --- |
+| `-CollectionProfile <Quick|Standard|Deep>` | `string`; default `Standard` | Selects the versioned event, candidate-enumeration, and optional-collector plan. Quick minimizes impact; Standard adds expanded volatile execution context; Deep also requests extended platform evidence and larger bounded discovery. Exact policy documents and hashes are included in the package. |
+| `-ResumeFrom <staging-path>` | `string`; empty by default | Resumes an explicitly selected interrupted WinIR staging root. The configuration-bound checkpoint is verified; uncommitted files are removed, writer tails are truncated, committed evidence hashes are rechecked, and the interrupted stage reruns. Never point this at an arbitrary directory. |
+| `-ReceiptSigningCertificateThumbprint <thumbprint>` | `string`; empty by default | Signs the authoritative external `.receipt.json` with detached CMS after ZIP verification. The certificate must have a private key in the selected store. An unsigned receipt is integrity-bound but not authenticated. |
+| `-ReceiptSigningCertificateStoreLocation <CurrentUser|LocalMachine>` | `string`; default `CurrentUser` | Selects the certificate store used by `-ReceiptSigningCertificateThumbprint`. Independent verification should pin the expected signer. |
+| `-CandidatePolicyPath <path>` | `string`; built-in policy by default | Uses a local version-1 candidate-ranking policy. A custom policy requires a detached signature and explicit signer pin unless the recorded unsigned emergency exception is used. |
+| `-CandidatePolicySignaturePath <path>` | `string`; empty by default | Detached CMS signature for `-CandidatePolicyPath`. |
+| `-TrustedPolicySignerThumbprint <thumbprint[]>` | `string[]`; empty by default | Explicit certificate-thumbprint pins accepted for custom candidate, sensitive-data, and event policies. A valid CMS signature alone is not trusted. |
+| `-TrustedPolicySignerCertificatePath <path[]>` | `string[]`; empty by default | Local signer-certificate pins accepted for custom policy validation. |
+| `-AllowUnsignedCustomPolicy` | `switch`; off by default | Recorded emergency exception for an unsigned custom candidate policy. Do not use it for routine collection. |
+| `-SensitiveDataPolicyPath <path>` | `string`; built-in policy by default | Uses a local version-1 policy that fails closed by requested layer, user SID, application, data class, and maximum lookback. |
+| `-SensitiveDataPolicySignaturePath <path>` | `string`; empty by default | Detached CMS signature for `-SensitiveDataPolicyPath`. |
+| `-AllowUnsignedSensitiveDataPolicy` | `switch`; off by default | Recorded emergency exception for an unsigned sensitive-data policy. It does not bypass policy deny decisions. |
+| `-EventProfilePath <path>` | `string`; built-in profile by default | Uses a local version-1 event-query profile. Query identity, channel, output name, required flag, window, attempts, and terminal coverage remain machine-readable. |
+| `-EventProfileSignaturePath <path>` | `string`; empty by default | Detached CMS signature for `-EventProfilePath`. |
+| `-AllowUnsignedEventProfile` | `switch`; off by default | Recorded emergency exception for an unsigned custom event profile. |
+
 ### Investigation indicators
 
 | Parameter | Type and default | Meaning and use |
@@ -213,7 +264,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 | Parameter | Type and default | Meaning and use |
 | --- | --- | --- |
-| `-DisableVssFallback` | `switch`; off by default (VSS fallback is enabled) | Normally, if shared-read and ESE copy attempts fail because a local file is locked, the collector may create a temporary VSS snapshot, retry the read, log the operation in `99_Logs\vss_operations.tsv`, and remove collector-created snapshots before packaging. Use this switch to prohibit that fallback; locked files may then be recorded as unavailable. |
+| `-DisableVssFallback` | `switch`; off by default (VSS is enabled) | Logical multi-file database sets are normally anchored to one temporary VSS snapshot when supported; locked individual files may also use VSS after shared-read and ESE-copy attempts fail. Snapshot ID and consistency mode are recorded, and every collector-created snapshot is removed before packaging. This switch prohibits those VSS paths. |
 | `-KeepStaging` | `switch`; off by default | After a ZIP is successfully created and verified, staging is normally removed. This option retains the uncompressed working directory at `<OutputDirectory>\.WinIRCollector_Staging\...` for troubleshooting or file-by-file review. Staging is also normally retained automatically after collection or packaging failure. |
 | `-AllowSystemVolumeOutput` | `switch`; off by default | Explicitly permits staging and output on the examined Windows system volume, usually C:. This is an emergency option. Without the high-impact override, it activates low-impact mode: effective total budget is capped at 2048 MiB, effective runtime is capped at 60 minutes, and messaging collection is refused. Example: `-OutputDirectory "$env:USERPROFILE\Desktop\ForensicEvidence" -AllowSystemVolumeOutput`. |
 | `-AllowHighImpactSystemVolumeCollection` | `switch`; off by default | Meaningful only with system-volume output. It removes low-impact reductions and restores the configured `MaxTotalMB` and `MaxRuntimeMinutes`, allowing requested messaging collection. It also increases writes to the examined volume, timeline noise, Defender activity, and impact to the live host. Use it only when no external drive is available and explicit authorization exists; pair it with `-AllowSystemVolumeOutput`. |
@@ -305,7 +356,10 @@ traditional `.com` executable, provide a full path or set
   boundary. The final ZIP succeeded and the process exit code is 0.
 - `PARTIAL`: a critical stage failed, a critical file was unavailable, a
   required candidate was not collected, a precise log interval was missing, or
-  final consistency validation failed.
+  final consistency validation failed. A verified partial package exits with
+  code 2.
+- Exit code 3 means final packaging, package verification, or receipt publication
+  failed; earlier collection success cannot override this result.
 - `skipped_artifacts.tsv` includes both expected limits and items that may need
   analyst follow-up. Read `MarksPartial`, category, and reason together.
 - `collection_objectives.csv` states each analytical objective as successful,
@@ -325,6 +379,9 @@ The collector creates:
 
 - `CASE_HOST_TIME_NONCE.zip`
 - `CASE_HOST_TIME_NONCE.zip.sha256.txt`
+- `CASE_HOST_TIME_NONCE.zip.receipt.json`
+- `CASE_HOST_TIME_NONCE.zip.receipt.json.sha256.txt`
+- Optional detached `.receipt.json.p7s` when receipt signing is configured
 - Optionally retained `.WinIRCollector_Staging`
 
 Verify the completed package:
@@ -332,6 +389,26 @@ Verify the completed package:
 ```powershell
 Get-FileHash -Algorithm SHA256 "E:\ForensicEvidence\IR-....zip"
 Get-Content "E:\ForensicEvidence\IR-....zip.sha256.txt"
+```
+
+Run the independent protocol verifier. Add signer pins and
+`-RequireSignedReceipt -RequirePinnedSigner` when the acquisition procedure
+requires authenticated receipts:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ".\tools\Verify-WinIRPackage.ps1" `
+  -ZipPath "E:\ForensicEvidence\IR-....zip"
+```
+
+Generate derived timeline, relationship, gap, STIX, and safe-preview outputs
+without modifying or extracting the raw package:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ".\tools\Analyze-WinIRPackage.ps1" `
+  -ZipPath "E:\ForensicEvidence\IR-....zip" `
+  -OutputDirectory "E:\Analysis\IR-host"
 ```
 
 `00_Metadata\package_file_hashes.tsv` covers ordinary files inside the ZIP

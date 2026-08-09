@@ -84,6 +84,11 @@
 .PARAMETER KeepStaging
     Keep the local staging directory after a successful ZIP creation.
 
+.PARAMETER ResumeFrom
+    Resume an interrupted acquisition from an explicitly selected WinIR staging
+    directory. The committed checkpoint is configuration-bound; uncommitted
+    files and writer tails are rolled back before the interrupted stage reruns.
+
 .PARAMETER AllowSystemVolumeOutput
     Explicitly allow staging/output on the examined Windows system volume. This
     enables a reduced-impact mode capped at 2048 MiB and disables optional
@@ -93,6 +98,61 @@
     Permit explicitly requested messaging collection and the configured total
     budget when output is on the examined Windows system volume. This creates
     substantially more forensic pollution and should be an emergency-only option.
+
+.PARAMETER ReceiptSigningCertificateThumbprint
+    Optional SHA-1 thumbprint of a certificate with a private key used to create
+    a detached CMS signature for the authoritative external final receipt.
+
+.PARAMETER ReceiptSigningCertificateStoreLocation
+    Certificate-store location used with ReceiptSigningCertificateThumbprint.
+    CurrentUser is the default; LocalMachine is also supported.
+
+.PARAMETER CollectionProfile
+    Versioned Quick, Standard, or Deep acquisition profile. The profile controls
+    event queries, optional execution context, platform expansion, candidate
+    enumeration, and protected candidate-copy budgets.
+
+.PARAMETER CandidatePolicyPath
+    Optional local path to a custom version-1 candidate-ranking policy.
+
+.PARAMETER CandidatePolicySignaturePath
+    Detached CMS signature for CandidatePolicyPath. Custom policies are rejected
+    unless the signature validates to an explicitly pinned signer or the unsafe
+    emergency exception AllowUnsignedCustomPolicy is supplied.
+
+.PARAMETER TrustedPolicySignerThumbprint
+    One or more explicitly trusted certificate thumbprints for custom candidate,
+    sensitive-data, and event-profile policy signatures.
+
+.PARAMETER TrustedPolicySignerCertificatePath
+    One or more local certificate files used as explicit signer pins for custom
+    policy signature validation.
+
+.PARAMETER AllowUnsignedCustomPolicy
+    Explicit emergency exception allowing an unsigned custom candidate policy.
+    The exception is recorded in package metadata.
+
+.PARAMETER SensitiveDataPolicyPath
+    Optional local path to a custom policy governing user, application, data
+    class, and lookback scope for privacy-sensitive evidence.
+
+.PARAMETER SensitiveDataPolicySignaturePath
+    Detached CMS signature for SensitiveDataPolicyPath.
+
+.PARAMETER AllowUnsignedSensitiveDataPolicy
+    Explicit emergency exception allowing an unsigned custom sensitive-data
+    policy. The exception is recorded and does not expand denied policy scopes.
+
+.PARAMETER EventProfilePath
+    Optional local path to a version-1 event-query profile for Quick, Standard,
+    or Deep collection.
+
+.PARAMETER EventProfileSignaturePath
+    Detached CMS signature for EventProfilePath.
+
+.PARAMETER AllowUnsignedEventProfile
+    Explicit emergency exception allowing an unsigned custom event profile. The
+    exception is recorded in package metadata.
 
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -CaseId IR-20260729-H01
@@ -156,18 +216,263 @@ param(
     [switch]$KeepStaging,
 
     [Parameter()]
+    [string]$ResumeFrom = '',
+
+    [Parameter()]
     [switch]$AllowSystemVolumeOutput,
 
     [Parameter()]
-    [switch]$AllowHighImpactSystemVolumeCollection
+    [switch]$AllowHighImpactSystemVolumeCollection,
+
+    [Parameter()]
+    [string]$ReceiptSigningCertificateThumbprint = '',
+
+    [Parameter()]
+    [ValidateSet('CurrentUser', 'LocalMachine')]
+    [string]$ReceiptSigningCertificateStoreLocation = 'CurrentUser',
+
+    [Parameter()]
+    [ValidateSet('Quick', 'Standard', 'Deep')]
+    [string]$CollectionProfile = 'Standard',
+
+    [Parameter()]
+    [string]$CandidatePolicyPath = '',
+
+    [Parameter()]
+    [string]$CandidatePolicySignaturePath = '',
+
+    [Parameter()]
+    [string[]]$TrustedPolicySignerThumbprint = @(),
+
+    [Parameter()]
+    [string[]]$TrustedPolicySignerCertificatePath = @(),
+
+    [Parameter()]
+    [switch]$AllowUnsignedCustomPolicy,
+
+    [Parameter()]
+    [string]$SensitiveDataPolicyPath = '',
+
+    [Parameter()]
+    [string]$SensitiveDataPolicySignaturePath = '',
+
+    [Parameter()]
+    [switch]$AllowUnsignedSensitiveDataPolicy,
+
+    [Parameter()]
+    [string]$EventProfilePath = '',
+
+    [Parameter()]
+    [string]$EventProfileSignaturePath = '',
+
+    [Parameter()]
+    [switch]$AllowUnsignedEventProfile
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+# WINIR-BUNDLE:CORE-START
+$coreModulePath = Join-Path $PSScriptRoot 'src\Core\WinIR.Core.psm1'
+if (-not (Test-Path -LiteralPath $coreModulePath -PathType Leaf)) {
+    throw "Required collector core module is missing: $coreModulePath"
+}
+Import-Module $coreModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:CORE-END
+
+# WINIR-BUNDLE:PACKAGING-START
+$packagingModulePath = Join-Path $PSScriptRoot 'src\Packaging\WinIR.Package.psm1'
+if (-not (Test-Path -LiteralPath $packagingModulePath -PathType Leaf)) {
+    throw "Required collector packaging module is missing: $packagingModulePath"
+}
+Import-Module $packagingModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:PACKAGING-END
+
+# WINIR-BUNDLE:EVIDENCE-START
+$evidenceModulePath = Join-Path $PSScriptRoot 'src\Evidence\WinIR.Evidence.psm1'
+if (-not (Test-Path -LiteralPath $evidenceModulePath -PathType Leaf)) {
+    throw "Required collector evidence module is missing: $evidenceModulePath"
+}
+Import-Module $evidenceModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:EVIDENCE-END
+
+# WINIR-BUNDLE:RUNTIME-START
+$runtimeModulePath = Join-Path $PSScriptRoot 'src\Runtime\WinIR.Runtime.psm1'
+if (-not (Test-Path -LiteralPath $runtimeModulePath -PathType Leaf)) {
+    throw "Required collector runtime module is missing: $runtimeModulePath"
+}
+Import-Module $runtimeModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:RUNTIME-END
+
+# WINIR-BUNDLE:COLLECTORS-START
+$collectorsModulePath = Join-Path $PSScriptRoot 'src\Collectors\WinIR.Collectors.psm1'
+if (-not (Test-Path -LiteralPath $collectorsModulePath -PathType Leaf)) {
+    throw "Required collector contract module is missing: $collectorsModulePath"
+}
+Import-Module $collectorsModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:COLLECTORS-END
+
+# WINIR-BUNDLE:CAPABILITY-START
+$capabilityModulePath = Join-Path $PSScriptRoot 'src\Capability\WinIR.Capability.psm1'
+if (-not (Test-Path -LiteralPath $capabilityModulePath -PathType Leaf)) {
+    throw "Required collector capability module is missing: $capabilityModulePath"
+}
+Import-Module $capabilityModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:CAPABILITY-END
+
+# WINIR-BUNDLE:EXECUTION-CONTEXT-START
+$executionModulePath = Join-Path $PSScriptRoot 'src\Execution\WinIR.Execution.psm1'
+if (-not (Test-Path -LiteralPath $executionModulePath -PathType Leaf)) {
+    throw "Required execution-context module is missing: $executionModulePath"
+}
+Import-Module $executionModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:EXECUTION-CONTEXT-END
+
+# WINIR-BUNDLE:PERSISTENCE-PARSER-START
+$persistenceParserModulePath = Join-Path $PSScriptRoot 'src\Parsing\WinIR.Persistence.psm1'
+if (-not (Test-Path -LiteralPath $persistenceParserModulePath -PathType Leaf)) {
+    throw "Required persistence parser module is missing: $persistenceParserModulePath"
+}
+Import-Module $persistenceParserModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:PERSISTENCE-PARSER-END
+
+# WINIR-BUNDLE:EVENTING-START
+$eventingModulePath = Join-Path $PSScriptRoot 'src\Eventing\WinIR.Eventing.psm1'
+if (-not (Test-Path -LiteralPath $eventingModulePath -PathType Leaf)) {
+    throw "Required event-profile module is missing: $eventingModulePath"
+}
+Import-Module $eventingModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:EVENTING-END
+
+# WINIR-BUNDLE:POLICY-MODULE-START
+$policyModulePath = Join-Path $PSScriptRoot 'src\Policy\WinIR.Policy.psm1'
+if (-not (Test-Path -LiteralPath $policyModulePath -PathType Leaf)) {
+    throw "Required collector policy module is missing: $policyModulePath"
+}
+Import-Module $policyModulePath -Force -ErrorAction Stop
+# WINIR-BUNDLE:POLICY-MODULE-END
+
+# WINIR-BUNDLE:SCHEMAS-START
+$script:EmbeddedSchemaDocuments = @{}
+# WINIR-BUNDLE:SCHEMAS-END
+
+# WINIR-BUNDLE:POLICIES-START
+$script:EmbeddedPolicyDocuments = @{}
+# WINIR-BUNDLE:POLICIES-END
 $PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec'] = 30
 
-$CollectorVersion = '0.1.2'
+$CollectorVersion = '0.1.3'
+$CollectorSourceCommit = 'development'
+$script:ReceiptSigningCertificate = $null
+if (-not [string]::IsNullOrWhiteSpace($ReceiptSigningCertificateThumbprint)) {
+    $script:ReceiptSigningCertificate = Get-WinIRCertificateByThumbprint -Thumbprint $ReceiptSigningCertificateThumbprint -StoreLocation $ReceiptSigningCertificateStoreLocation -RequirePrivateKey
+}
+$script:CandidatePolicySignatureVerification = $null
+$script:CandidatePolicySourcePath = ''
+if (-not [string]::IsNullOrWhiteSpace($CandidatePolicyPath)) {
+    $script:CandidatePolicySourcePath = [IO.Path]::GetFullPath($CandidatePolicyPath)
+    if ($script:CandidatePolicySourcePath.StartsWith('\\')) {
+        throw 'Candidate policy must be a local file; UNC paths are not allowed.'
+    }
+    if (-not (Test-Path -LiteralPath $script:CandidatePolicySourcePath -PathType Leaf)) {
+        throw "Candidate policy is missing: $($script:CandidatePolicySourcePath)"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($CandidatePolicySignaturePath)) {
+        $script:CandidatePolicySignatureVerification = Test-WinIRDetachedCmsSignature -ContentPath $script:CandidatePolicySourcePath -SignaturePath $CandidatePolicySignaturePath -TrustedSignerThumbprint $TrustedPolicySignerThumbprint -TrustedSignerCertificatePath $TrustedPolicySignerCertificatePath
+        if (-not $script:CandidatePolicySignatureVerification.Trusted) {
+            throw 'The custom candidate policy signature is valid but its signer is not trusted or explicitly pinned.'
+        }
+    }
+    elseif (-not $AllowUnsignedCustomPolicy) {
+        throw 'A custom candidate policy requires a trusted detached CMS signature. Use -AllowUnsignedCustomPolicy only for an explicitly accepted emergency exception.'
+    }
+    $script:CandidatePolicy = Import-WinIRCandidatePolicy -Path $script:CandidatePolicySourcePath -Profile $CollectionProfile
+}
+else {
+    $defaultPolicyPath = Join-Path $PSScriptRoot 'policies\candidate-policy-v1.json'
+    if (Test-Path -LiteralPath $defaultPolicyPath -PathType Leaf) {
+        $script:CandidatePolicySourcePath = $defaultPolicyPath
+        $script:CandidatePolicy = Import-WinIRCandidatePolicy -Path $defaultPolicyPath -Profile $CollectionProfile
+    }
+    elseif ($script:EmbeddedPolicyDocuments.ContainsKey('candidate-policy-v1.json')) {
+        $defaultPolicyJson = (New-Object Text.UTF8Encoding($false, $true)).GetString([Convert]::FromBase64String([string]$script:EmbeddedPolicyDocuments['candidate-policy-v1.json']))
+        $script:CandidatePolicy = Import-WinIRCandidatePolicy -Json $defaultPolicyJson -Profile $CollectionProfile
+    }
+    else {
+        throw 'The built-in candidate policy is unavailable.'
+    }
+}
+$script:SensitiveDataPolicySignatureVerification = $null
+$script:SensitiveDataPolicySourcePath = ''
+if (-not [string]::IsNullOrWhiteSpace($SensitiveDataPolicyPath)) {
+    $script:SensitiveDataPolicySourcePath = [IO.Path]::GetFullPath($SensitiveDataPolicyPath)
+    if ($script:SensitiveDataPolicySourcePath.StartsWith('\')) {
+        throw 'Sensitive-data policy must be a local file; UNC paths are not allowed.'
+    }
+    if (-not (Test-Path -LiteralPath $script:SensitiveDataPolicySourcePath -PathType Leaf)) {
+        throw "Sensitive-data policy is missing: $($script:SensitiveDataPolicySourcePath)"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SensitiveDataPolicySignaturePath)) {
+        $script:SensitiveDataPolicySignatureVerification = Test-WinIRDetachedCmsSignature -ContentPath $script:SensitiveDataPolicySourcePath -SignaturePath $SensitiveDataPolicySignaturePath -TrustedSignerThumbprint $TrustedPolicySignerThumbprint -TrustedSignerCertificatePath $TrustedPolicySignerCertificatePath
+        if (-not $script:SensitiveDataPolicySignatureVerification.Trusted) {
+            throw 'The custom sensitive-data policy signature is valid but its signer is not trusted or explicitly pinned.'
+        }
+    }
+    elseif (-not $AllowUnsignedSensitiveDataPolicy) {
+        throw 'A custom sensitive-data policy requires a trusted detached CMS signature. Use -AllowUnsignedSensitiveDataPolicy only for an explicitly accepted emergency exception.'
+    }
+    $script:SensitiveDataPolicy = Import-WinIRSensitiveDataPolicy -Path $script:SensitiveDataPolicySourcePath
+}
+else {
+    $defaultSensitivePolicyPath = Join-Path $PSScriptRoot 'policies\sensitive-data-policy-v1.json'
+    if (Test-Path -LiteralPath $defaultSensitivePolicyPath -PathType Leaf) {
+        $script:SensitiveDataPolicySourcePath = $defaultSensitivePolicyPath
+        $script:SensitiveDataPolicy = Import-WinIRSensitiveDataPolicy -Path $defaultSensitivePolicyPath
+    }
+    elseif ($script:EmbeddedPolicyDocuments.ContainsKey('sensitive-data-policy-v1.json')) {
+        $defaultSensitivePolicyJson = (New-Object Text.UTF8Encoding($false, $true)).GetString([Convert]::FromBase64String([string]$script:EmbeddedPolicyDocuments['sensitive-data-policy-v1.json']))
+        $script:SensitiveDataPolicy = Import-WinIRSensitiveDataPolicy -Json $defaultSensitivePolicyJson
+    }
+    else {
+        throw 'The built-in sensitive-data policy is unavailable.'
+    }
+}
+$script:EventProfileSignatureVerification = $null
+$script:EventProfileSourcePath = ''
+if (-not [string]::IsNullOrWhiteSpace($EventProfilePath)) {
+    $script:EventProfileSourcePath = [IO.Path]::GetFullPath($EventProfilePath)
+    if ($script:EventProfileSourcePath.StartsWith('\')) {
+        throw 'Event profile must be a local file; UNC paths are not allowed.'
+    }
+    if (-not (Test-Path -LiteralPath $script:EventProfileSourcePath -PathType Leaf)) {
+        throw "Event profile is missing: $($script:EventProfileSourcePath)"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($EventProfileSignaturePath)) {
+        $script:EventProfileSignatureVerification = Test-WinIRDetachedCmsSignature -ContentPath $script:EventProfileSourcePath -SignaturePath $EventProfileSignaturePath -TrustedSignerThumbprint $TrustedPolicySignerThumbprint -TrustedSignerCertificatePath $TrustedPolicySignerCertificatePath
+        if (-not $script:EventProfileSignatureVerification.Trusted) {
+            throw 'The custom event profile signature is valid but its signer is not trusted or explicitly pinned.'
+        }
+    }
+    elseif (-not $AllowUnsignedEventProfile) {
+        throw 'A custom event profile requires a trusted detached CMS signature. Use -AllowUnsignedEventProfile only for an explicitly accepted emergency exception.'
+    }
+    $script:EventProfile = Import-WinIREventProfile -Path $script:EventProfileSourcePath -Profile $CollectionProfile
+}
+else {
+    $defaultEventProfilePath = Join-Path $PSScriptRoot 'policies\event-profile-v1.json'
+    if (Test-Path -LiteralPath $defaultEventProfilePath -PathType Leaf) {
+        $script:EventProfileSourcePath = $defaultEventProfilePath
+        $script:EventProfile = Import-WinIREventProfile -Path $defaultEventProfilePath -Profile $CollectionProfile
+    }
+    elseif ($script:EmbeddedPolicyDocuments.ContainsKey('event-profile-v1.json')) {
+        $defaultEventProfileJson = (New-Object Text.UTF8Encoding($false, $true)).GetString([Convert]::FromBase64String([string]$script:EmbeddedPolicyDocuments['event-profile-v1.json']))
+        $script:EventProfile = Import-WinIREventProfile -Json $defaultEventProfileJson -Profile $CollectionProfile
+    }
+    else {
+        throw 'The built-in event profile is unavailable.'
+    }
+}
 $CollectionStartLocal = Get-Date
 $CollectionStartUtc = $CollectionStartLocal.ToUniversalTime()
 $script:CollectionDeadlineUtc = $CollectionStartUtc.AddMinutes($MaxRuntimeMinutes)
@@ -309,6 +614,11 @@ if ($safeCaseId.Length -gt 40) {
 $safeComputerName = [Regex]::Replace($env:COMPUTERNAME, '[^A-Za-z0-9._-]', '_')
 $runStamp = $CollectionStartLocal.ToString('yyyyMMdd_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
 $runNonce = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+$script:IsResume = (-not [string]::IsNullOrWhiteSpace($ResumeFrom))
+$script:ResumeCheckpoint = $null
+$script:ResumeBoundaryResult = $null
+$script:ResumeShadowCleanupResults = @()
+$script:ResumeAttempt = 0
 
 $outputFullPath = [IO.Path]::GetFullPath($OutputDirectory)
 if ($outputFullPath.Length -gt 120) {
@@ -335,7 +645,7 @@ if (($outputDriveInfo.DriveType -ne [IO.DriveType]::Fixed) -and
         }
     }
     catch {
-        # Drive type is already sufficient for the rejection decision.
+        Write-Verbose ("Drive metadata lookup failed; drive type remains sufficient for rejection: {0}" -f $_.Exception.Message)
     }
     throw (
         "OutputDirectory is not on an allowed local evidence drive. " +
@@ -413,20 +723,80 @@ if (-not (Test-LocalEvidencePath $stagingBase -AllowMissingLeaf)) {
 if (-not (Test-LocalEvidencePath $stagingBase)) {
     throw 'The staging base is a reparse point and is not allowed.'
 }
-$preferredStagingName = '{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $runNonce
-$stagingNamePlan = Get-StagingNamePlan $stagingBase $preferredStagingName $runStamp $runNonce 130
-$stagingName = $stagingNamePlan.Name
-$stagingRoot = $stagingNamePlan.Root
-$stagingNameCompacted = [bool]$stagingNamePlan.Compacted
-if (-not (Test-LocalEvidencePath $stagingRoot -AllowMissingLeaf)) {
-    throw 'The computed staging path has an unsafe or reparse-point ancestor.'
+$configurationBindingText = @(
+    'WinIRCheckpointConfiguration/1',
+    ('CaseId={0}' -f $safeCaseId),
+    ('ComputerName={0}' -f $safeComputerName),
+    ('OutputDirectory={0}' -f $outputFullPath.ToLowerInvariant()),
+    ('LookbackDays={0}' -f $LookbackDays),
+    ('MaxFileMB={0}' -f $MaxFileMB),
+    ('MaxTotalMB={0}' -f $MaxTotalMB),
+    ('IncludeSensitiveRegistryHives={0}' -f [bool]$IncludeSensitiveRegistryHives),
+    ('IncludeMessagingArtifacts={0}' -f [bool]$IncludeMessagingArtifacts),
+    ('IncludeSensitiveMessagingData={0}' -f [bool]$IncludeSensitiveMessagingData),
+    ('DisableVssFallback={0}' -f [bool]$DisableVssFallback),
+    ('CollectionProfile={0}' -f $CollectionProfile),
+    ('CandidatePolicySHA256={0}' -f $script:CandidatePolicy.SHA256),
+    ('SensitiveDataPolicySHA256={0}' -f $script:SensitiveDataPolicy.SHA256),
+    ('EventProfileSHA256={0}' -f $script:EventProfile.SHA256)
+) -join "`n"
+$script:CheckpointConfigurationHash = Get-WinIRCheckpointSha256 $configurationBindingText
+
+if ($script:IsResume) {
+    $resumeRoot = [IO.Path]::GetFullPath($ResumeFrom)
+    if (Test-Path -LiteralPath $resumeRoot -PathType Leaf) {
+        if ([IO.Path]::GetFileName($resumeRoot) -ne '.winir_checkpoint.json') {
+            throw 'ResumeFrom must name a WinIR staging directory or its .winir_checkpoint.json file.'
+        }
+        $resumeRoot = Split-Path -Parent $resumeRoot
+    }
+    $stagingPrefix = [IO.Path]::GetFullPath($stagingBase).TrimEnd('\') + '\'
+    if ((-not $resumeRoot.StartsWith($stagingPrefix, [StringComparison]::OrdinalIgnoreCase)) -or
+        (-not (Test-LocalEvidencePath $resumeRoot))) {
+        throw 'ResumeFrom must be an existing, non-reparse staging directory below the selected OutputDirectory.'
+    }
+    $stagingRoot = $resumeRoot.TrimEnd('\')
+    $stagingName = [IO.Path]::GetFileName($stagingRoot)
+    $stagingNameCompacted = $stagingName.StartsWith('WF_', [StringComparison]::OrdinalIgnoreCase)
+    $resumeCheckpointPath = Join-Path $stagingRoot '.winir_checkpoint.json'
+    $script:ResumeCheckpoint = Read-WinIRCheckpoint $resumeCheckpointPath
+    if ([string]$script:ResumeCheckpoint.configurationHash -ne $script:CheckpointConfigurationHash) {
+        throw 'Resume checkpoint configuration does not match this invocation. Evidence-affecting options must remain identical.'
+    }
+    if (([string]$script:ResumeCheckpoint.caseId -ne $safeCaseId) -or
+        ([string]$script:ResumeCheckpoint.computerName -ne $safeComputerName)) {
+        throw 'Resume checkpoint case or host identity does not match this invocation.'
+    }
+    $runStamp = [string]$script:ResumeCheckpoint.runStamp
+    $runNonce = [string]$script:ResumeCheckpoint.runNonce
+    if (($runStamp -notmatch '^\d{8}_\d{6}$') -or ($runNonce -notmatch '^[0-9a-f]{8}$')) {
+        throw 'Resume checkpoint run stamp or nonce is invalid.'
+    }
+    $CollectionStartUtc = [DateTime]::Parse(
+        [string]$script:ResumeCheckpoint.collectionStartUtc,
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind
+    ).ToUniversalTime()
+    $CollectionStartLocal = $CollectionStartUtc.ToLocalTime()
+    $script:ResumeAttempt = [int]$script:ResumeCheckpoint.resumeAttempt + 1
 }
-[IO.Directory]::CreateDirectory($stagingRoot) | Out-Null
-if (-not (Test-LocalEvidencePath $stagingRoot)) {
-    throw 'The newly-created staging directory failed the local-path safety check.'
+else {
+    $preferredStagingName = '{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $runNonce
+    $stagingNamePlan = Get-StagingNamePlan $stagingBase $preferredStagingName $runStamp $runNonce 130
+    $stagingName = $stagingNamePlan.Name
+    $stagingRoot = $stagingNamePlan.Root
+    $stagingNameCompacted = [bool]$stagingNamePlan.Compacted
+    if (-not (Test-LocalEvidencePath $stagingRoot -AllowMissingLeaf)) {
+        throw 'The computed staging path has an unsafe or reparse-point ancestor.'
+    }
+    [IO.Directory]::CreateDirectory($stagingRoot) | Out-Null
+    if (-not (Test-LocalEvidencePath $stagingRoot)) {
+        throw 'The newly-created staging directory failed the local-path safety check.'
+    }
 }
+$script:CollectionDeadlineUtc = [DateTime]::UtcNow.AddMinutes($effectiveMaxRuntimeMinutes)
 try {
-    if ($outputDriveInfo.DriveFormat -eq 'NTFS') {
+    if ((-not $script:IsResume) -and ($outputDriveInfo.DriveFormat -eq 'NTFS')) {
         $stagingAcl = New-Object Security.AccessControl.DirectorySecurity
         $stagingAcl.SetAccessRuleProtection($true, $false)
         $systemRule = New-Object Security.AccessControl.FileSystemAccessRule(
@@ -452,11 +822,23 @@ catch {
     throw "Unable to secure the NTFS staging directory ACL: $($_.Exception.Message)"
 }
 $stagingMarkerPath = Join-Path $stagingRoot '.winir_collector_staging'
-[IO.File]::WriteAllText(
-    $stagingMarkerPath,
-    ("CaseId={0}`r`nNonce={1}`r`nCreatedUtc={2}" -f $safeCaseId, $runNonce, [DateTime]::UtcNow.ToString('o')),
-    (New-Object Text.UTF8Encoding($true))
-)
+$script:CheckpointPath = Join-Path $stagingRoot '.winir_checkpoint.json'
+if ($script:IsResume) {
+    if (-not (Test-Path -LiteralPath $stagingMarkerPath -PathType Leaf)) {
+        throw 'Resume staging marker is missing.'
+    }
+    $resumeMarker = [IO.File]::ReadAllText($stagingMarkerPath)
+    if ($resumeMarker -notmatch [Regex]::Escape("Nonce=$runNonce")) {
+        throw 'Resume staging marker does not match the checkpoint nonce.'
+    }
+}
+else {
+    [IO.File]::WriteAllText(
+        $stagingMarkerPath,
+        ("CaseId={0}`r`nNonce={1}`r`nCreatedUtc={2}" -f $safeCaseId, $runNonce, [DateTime]::UtcNow.ToString('o')),
+        (New-Object Text.UTF8Encoding($true))
+    )
+}
 
 $script:StagingRoot = $stagingRoot
 $script:MaxFileBytes = [int64]$MaxFileMB * 1MB
@@ -486,10 +868,39 @@ $script:PartialCollection = $false
 $script:RequestedOptionalBounds = $false
 $script:StageResults = New-Object 'System.Collections.Generic.List[object]'
 $script:OperationResults = New-Object 'System.Collections.Generic.List[object]'
+$script:ArtifactSetRows = New-Object 'System.Collections.Generic.List[object]'
+$script:RunId = if ($script:IsResume) {
+    [string]$script:ResumeCheckpoint.runId
+}
+else {
+    ('{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $runNonce)
+}
+$script:EnumerationSeed = $runNonce
+$script:CompletedStageNames = @{}
+$script:CheckpointSequence = 0
+$script:CollectorContracts = @(Get-WinIRBuiltInCollectorContracts)
+$script:CollectorContractsByStage = @{}
+foreach ($collectorContract in $script:CollectorContracts) {
+    if ($script:CollectorContractsByStage.ContainsKey([string]$collectorContract.StageName)) {
+        throw "Duplicate collector contract stage: $($collectorContract.StageName)"
+    }
+    $script:CollectorContractsByStage[[string]$collectorContract.StageName] = $collectorContract
+}
+$script:CapabilityRecords = @()
+$script:CollectorPlanRows = New-Object 'System.Collections.Generic.List[object]'
+$script:CollectorPlansByStage = @{}
+$script:WindowsSupportDecision = $null
+$script:SourceCoverageById = @{}
+$script:CoverageEventRows = New-Object 'System.Collections.Generic.List[object]'
+$script:CoverageSequence = 0
+$script:CollectionObjectiveRows = @()
+$script:SourceCoverageSnapshot = @()
 $script:WriterTruncated = @{}
 $script:NativeSequence = 0
 $script:EventExportSequence = 0
 $script:EventQueryFailureKeys = @{}
+$script:EventQueryRows = New-Object 'System.Collections.Generic.List[object]'
+$script:EventQuerySequence = 0
 $script:SecurityCoreExportResults = @()
 $script:DefenderCmdletCoverageRows = New-Object 'System.Collections.Generic.List[object]'
 $script:SecurityProductCount = 0
@@ -498,6 +909,8 @@ $script:FinalMissingCount = 0
 $script:FinalChangedCount = 0
 $script:FinalHashMismatchCount = 0
 $script:NativeTerminationFailure = $false
+$script:AlternateDataStreamBytes = [int64]0
+$script:MaxAlternateDataStreamBytes = [Math]::Min([int64]128MB, [int64]($script:MaxTotalBytes / 32))
 $script:CleanupWarning = $false
 $script:VssFallbackEnabled = (-not [bool]$DisableVssFallback)
 $script:ShadowCopies = @{}
@@ -508,6 +921,7 @@ $script:DomainIndicatorKeys = @{}
 $script:HashIndicatorKeys = @{}
 $script:FileNameIndicatorKeys = @{}
 $script:IndicatorMetadataByValue = @{}
+$script:IndicatorRecordsById = @{}
 $script:FileTrustAssessmentCache = @{}
 $script:FileCandidates = @{}
 $script:CandidateSequence = 0
@@ -519,6 +933,18 @@ $script:CandidateBudgetSkippedCount = 0
 $script:CandidateUncertaintyCollectedCount = 0
 $script:CandidateHighestSkippedScore = $null
 $script:SelectionCoverageRows = New-Object 'System.Collections.Generic.List[object]'
+$script:BrowserHistorySourceIds = New-Object 'System.Collections.Generic.List[string]'
+$script:SensitiveScopeRows = New-Object 'System.Collections.Generic.List[object]'
+$script:SensitiveScopeById = @{}
+$script:InitialDnsCache = @()
+$script:InitialProcessRecords = @()
+$script:InitialTcp = @()
+$script:InitialUdp = @()
+$script:DriverRecords = @()
+$script:ServiceRecords = @()
+$script:StartupRecords = @()
+$script:TaskActionReferences = @()
+$script:TaskRecords = @()
 $script:TsvFieldTruncationCount = 0
 $script:TsvRowTruncationCount = 0
 $script:MaxNativeTextBytes = [Math]::Min([int64]16MB, $script:MaxFileBytes)
@@ -547,6 +973,7 @@ $script:CategoryLimits = @{
     'LateralMovement' = [int64]128MB
     'Inventory' = [int64]96MB
     'IndicatorMatching' = [int64]32MB
+    'NTFSStreams' = [int64]128MB
 }
 $script:ProtectedCategories = @{
     'VolatileCore' = $true
@@ -559,9 +986,19 @@ $script:ProtectedCategories = @{
 $desiredProtectedReserveBytes = [int64]2048MB
 $script:ProtectedReserveBytes = [Math]::Min($desiredProtectedReserveBytes, [int64]($script:MaxTotalBytes / 2))
 $script:ProtectedReserveReleased = $false
-$script:CommunicationsReserveBytes = [int64]0
+$script:CommunicationsReserveBytes = if ($script:CollectMessagingArtifacts) {
+    [Math]::Min([int64]384MB, [Math]::Max([int64]64MB, [int64]($script:MaxTotalBytes / 10)))
+}
+else {
+    [int64]0
+}
 $script:CommunicationsCollectionCompleted = (-not [bool]$script:CollectMessagingArtifacts)
-$script:SensitiveCommunicationsReserveBytes = [int64]0
+$script:SensitiveCommunicationsReserveBytes = if ($IncludeSensitiveMessagingData) {
+    [Math]::Min([int64]512MB, [Math]::Max([int64]64MB, [int64]($script:MaxTotalBytes / 8)))
+}
+else {
+    [int64]0
+}
 $script:SensitiveCommunicationsCollectionCompleted = (-not [bool]$IncludeSensitiveMessagingData)
 $script:CollectorLogPath = Join-Path $stagingRoot '99_Logs\collector.log'
 $script:ManifestPath = Join-Path $stagingRoot '99_Logs\evidence_manifest.tsv'
@@ -570,7 +1007,211 @@ $script:ErrorsPath = Join-Path $stagingRoot '99_Logs\collection_errors.tsv'
 $script:FileLeadsPath = Join-Path $stagingRoot '99_Logs\file_leads.tsv'
 $script:IndicatorMatchesPath = Join-Path $stagingRoot '99_Logs\indicator_matches.tsv'
 $script:VssOperationsPath = Join-Path $stagingRoot '99_Logs\vss_operations.tsv'
+$script:FileProvenancePath = Join-Path $stagingRoot '99_Logs\file_provenance.tsv'
+$script:NtfsStreamsPath = Join-Path $stagingRoot '99_Logs\ntfs_streams.tsv'
+$script:ArtifactSetsPath = Join-Path $stagingRoot '99_Logs\artifact_sets.tsv'
 $script:Writers = @()
+$script:WriterPathMap = [ordered]@{
+    CollectorLog = $script:CollectorLogPath
+    EvidenceManifest = $script:ManifestPath
+    SkippedArtifacts = $script:SkippedPath
+    CollectionErrors = $script:ErrorsPath
+    FileLeads = $script:FileLeadsPath
+    IndicatorMatches = $script:IndicatorMatchesPath
+    VssOperations = $script:VssOperationsPath
+    FileProvenance = $script:FileProvenancePath
+    NtfsStreams = $script:NtfsStreamsPath
+    ArtifactSets = $script:ArtifactSetsPath
+}
+
+function Get-CollectionCheckpointState {
+    $scalarNames = @(
+        'AlternateDataStreamBytes', 'CandidateBudgetSkippedCount',
+        'CandidateCollectedCount', 'CandidateCollectionCompleted',
+        'CandidateHighestSkippedScore', 'CandidateMetadataOnlyCount',
+        'CandidateSequence', 'CandidateTotalCount',
+        'CandidateUncertaintyCollectedCount', 'CleanupWarning',
+        'CollectedBytes', 'CommunicationsCollectionCompleted',
+        'CoverageSequence', 'CriticalCollectionCompleted',
+        'CriticalErrorCount', 'CriticalStageFailureCount', 'ErrorCount',
+        'EventExportSequence', 'EventQuerySequence', 'FileLeadCount', 'FinalChangedCount',
+        'FinalHashMismatchCount', 'FinalMissingCount', 'IndicatorMatchCount',
+        'ManifestCount', 'NativeSequence', 'NonCriticalErrorCount',
+        'NonCriticalStageFailureCount', 'PartialCollection',
+        'ProtectedReserveReleased', 'RequestedOptionalBounds',
+        'SecurityProductCount', 'SkippedCount', 'StageFailureCount',
+        'TsvFieldTruncationCount', 'TsvRowTruncationCount'
+    )
+    $scalars = [ordered]@{}
+    foreach ($name in $scalarNames) {
+        $variable = Get-Variable -Name $name -Scope Script -ErrorAction SilentlyContinue
+        $scalars[$name] = if ($null -ne $variable) { $variable.Value } else { $null }
+    }
+
+    return [ordered]@{
+        scalars = $scalars
+        maps = [ordered]@{
+            CategoryBytes = $script:CategoryBytes
+            OperationBytes = $script:OperationBytes
+            CopiedSources = $script:CopiedSources
+            CollectedHashes = $script:CollectedHashes
+            RegisteredDestinations = $script:RegisteredDestinations
+            EventQueryFailureKeys = $script:EventQueryFailureKeys
+            FileCandidates = $script:FileCandidates
+            FileTrustAssessmentCache = $script:FileTrustAssessmentCache
+            NetworkIndicatorKeys = $script:NetworkIndicatorKeys
+            DomainIndicatorKeys = $script:DomainIndicatorKeys
+            HashIndicatorKeys = $script:HashIndicatorKeys
+            FileNameIndicatorKeys = $script:FileNameIndicatorKeys
+            IndicatorMetadataByValue = $script:IndicatorMetadataByValue
+            IndicatorRecordsById = $script:IndicatorRecordsById
+            SensitiveScopeById = $script:SensitiveScopeById
+            CollectorPlansByStage = $script:CollectorPlansByStage
+        }
+        arrays = [ordered]@{
+            ArtifactSetRows = $script:ArtifactSetRows.ToArray()
+            BrowserHistorySourceIds = $script:BrowserHistorySourceIds.ToArray()
+            CaseIndicators = @($script:CaseIndicators)
+            CollectionObjectiveRows = @($script:CollectionObjectiveRows)
+            CoverageEventRows = $script:CoverageEventRows.ToArray()
+            DefenderCmdletCoverageRows = $script:DefenderCmdletCoverageRows.ToArray()
+            InitialDnsCache = @($script:InitialDnsCache)
+            InitialProcessRecords = @($script:InitialProcessRecords)
+            InitialTcp = @($script:InitialTcp)
+            InitialUdp = @($script:InitialUdp)
+            OperationResults = $script:OperationResults.ToArray()
+            SecurityCoreExportResults = @($script:SecurityCoreExportResults)
+            SelectionCoverageRows = $script:SelectionCoverageRows.ToArray()
+            SourceCoverageSnapshot = @($script:SourceCoverageSnapshot)
+            StageResults = $script:StageResults.ToArray()
+            SensitiveScopeRows = $script:SensitiveScopeRows.ToArray()
+            CollectorPlanRows = $script:CollectorPlanRows.ToArray()
+            CapabilityRecords = @($script:CapabilityRecords)
+            WindowsSupportDecision = @($script:WindowsSupportDecision)
+            EventQueryRows = $script:EventQueryRows.ToArray()
+            DriverRecords = @($script:DriverRecords)
+            ServiceRecords = @($script:ServiceRecords)
+            StartupRecords = @($script:StartupRecords)
+            TaskActionReferences = @($script:TaskActionReferences)
+            TaskRecords = @($script:TaskRecords)
+        }
+        sourceCoverageById = $script:SourceCoverageById
+    }
+}
+
+function New-CheckpointObjectList {
+    param([AllowNull()]$Items)
+
+    $list = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($item in @($Items)) {
+        if ($null -ne $item) {
+            $list.Add($item)
+        }
+    }
+    return $list
+}
+
+function New-CheckpointStringList {
+    param([AllowNull()]$Items)
+
+    $list = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($item in @($Items)) {
+        if ($null -ne $item) {
+            $list.Add([string]$item)
+        }
+    }
+    return $list
+}
+
+function Restore-CollectionCheckpointState {
+    param(
+        [Parameter(Mandatory = $true)]
+        $Checkpoint
+    )
+
+    $state = $Checkpoint.state
+    $scalars = ConvertTo-WinIRCheckpointHashtable $state.scalars
+    foreach ($name in $scalars.Keys) {
+        Set-Variable -Name $name -Scope Script -Value $scalars[$name]
+    }
+    $maps = ConvertTo-WinIRCheckpointHashtable $state.maps
+    foreach ($name in $maps.Keys) {
+        Set-Variable -Name $name -Scope Script -Value (ConvertTo-WinIRCheckpointHashtable $maps[$name])
+    }
+    $script:SourceCoverageById = ConvertTo-WinIRCheckpointHashtable $state.sourceCoverageById
+
+    $arrays = ConvertTo-WinIRCheckpointHashtable $state.arrays
+    $script:ArtifactSetRows = New-CheckpointObjectList $arrays['ArtifactSetRows']
+    $script:BrowserHistorySourceIds = New-CheckpointStringList $arrays['BrowserHistorySourceIds']
+    $script:CoverageEventRows = New-CheckpointObjectList $arrays['CoverageEventRows']
+    $script:DefenderCmdletCoverageRows = New-CheckpointObjectList $arrays['DefenderCmdletCoverageRows']
+    $script:OperationResults = New-CheckpointObjectList $arrays['OperationResults']
+    $script:SelectionCoverageRows = New-CheckpointObjectList $arrays['SelectionCoverageRows']
+    $script:StageResults = New-CheckpointObjectList $arrays['StageResults']
+    $script:SensitiveScopeRows = New-CheckpointObjectList $arrays['SensitiveScopeRows']
+    $script:CollectorPlanRows = New-CheckpointObjectList $arrays['CollectorPlanRows']
+    $script:CapabilityRecords = @($arrays['CapabilityRecords'])
+    $script:EventQueryRows = New-CheckpointObjectList $arrays['EventQueryRows']
+    $supportDecisions = @($arrays['WindowsSupportDecision'])
+    $script:WindowsSupportDecision = if ($supportDecisions.Count -gt 0) { $supportDecisions[0] } else { $null }
+    foreach ($name in @(
+        'CaseIndicators', 'CollectionObjectiveRows', 'InitialDnsCache',
+        'InitialProcessRecords', 'InitialTcp', 'InitialUdp',
+        'SecurityCoreExportResults', 'SourceCoverageSnapshot', 'DriverRecords',
+        'ServiceRecords', 'StartupRecords', 'TaskActionReferences', 'TaskRecords'
+    )) {
+        Set-Variable -Name $name -Scope Script -Value @($arrays[$name])
+    }
+
+    $script:CompletedStageNames = @{}
+    foreach ($stageName in @($Checkpoint.completedStages)) {
+        $script:CompletedStageNames[[string]$stageName] = $true
+    }
+    $script:CheckpointSequence = [int]$Checkpoint.sequence
+    # A checkpoint may describe a prior live VSS object, but CIM instances are
+    # process-bound. Resume cleanup handles ledger-owned snapshots explicitly.
+    $script:ShadowCopies = @{}
+    $script:WriterTruncated = @{}
+}
+
+function Save-CollectionCheckpoint {
+    param(
+        [ValidateSet('InProgress', 'Interrupted', 'AcquisitionComplete')]
+        [string]$Status = 'InProgress',
+
+        [string]$CurrentStage = ''
+    )
+
+    foreach ($writer in $script:Writers) {
+        $writer.Flush()
+    }
+    $offsets = [ordered]@{}
+    foreach ($writerName in $script:WriterPathMap.Keys) {
+        $offsets[$writerName] = [int64](Get-Item -LiteralPath $script:WriterPathMap[$writerName] -Force).Length
+    }
+    $script:CheckpointSequence++
+    $document = [ordered]@{
+        schemaVersion = '1.0.0'
+        runId = $script:RunId
+        caseId = $safeCaseId
+        computerName = $safeComputerName
+        runStamp = $runStamp
+        runNonce = $runNonce
+        collectionStartUtc = $CollectionStartUtc.ToString('o')
+        configurationHash = $script:CheckpointConfigurationHash
+        collectorVersion = $CollectorVersion
+        collectorSourceCommit = $CollectorSourceCommit
+        sequence = $script:CheckpointSequence
+        resumeAttempt = $script:ResumeAttempt
+        updatedUtc = [DateTime]::UtcNow.ToString('o')
+        status = $Status
+        currentStage = $CurrentStage
+        completedStages = @($script:CompletedStageNames.Keys | Sort-Object)
+        writerOffsets = $offsets
+        state = Get-CollectionCheckpointState
+    }
+    [void](Write-WinIRAtomicJson -Path $script:CheckpointPath -InputObject $document -Depth 40)
+}
 
 $categoryDirectories = @(
     '00_Metadata',
@@ -587,21 +1228,41 @@ $categoryDirectories = @(
     '11_RecentFiles',
     '12_Defender',
     '13_LateralMovement',
+    '14_NTFS',
     '99_Logs'
 )
 foreach ($categoryDirectory in $categoryDirectories) {
     New-Item -ItemType Directory -Path (Join-Path $stagingRoot $categoryDirectory) -Force | Out-Null
 }
 
+if ($script:IsResume) {
+    $script:ResumeShadowCleanupResults = @(
+        Remove-WinIROrphanedShadowsFromLedger -LedgerPath $script:VssOperationsPath
+    )
+    if (@($script:ResumeShadowCleanupResults | Where-Object { $_.Status -eq 'Failed' }).Count -gt 0) {
+        throw 'Resume refused because a collector-created VSS snapshot could not be cleaned up.'
+    }
+    $script:ResumeBoundaryResult = Restore-WinIRCheckpointBoundary `
+        -StagingRoot $stagingRoot `
+        -Checkpoint $script:ResumeCheckpoint `
+        -WriterPaths $script:WriterPathMap `
+        -CheckpointPath $script:CheckpointPath `
+        -MarkerPath $stagingMarkerPath
+    Restore-CollectionCheckpointState $script:ResumeCheckpoint
+}
+
 $utf8Bom = New-Object Text.UTF8Encoding($true)
 $utf8NoBom = New-Object Text.UTF8Encoding($false)
-$script:LogWriter = New-Object IO.StreamWriter($script:CollectorLogPath, $false, $utf8Bom)
-$script:ManifestWriter = New-Object IO.StreamWriter($script:ManifestPath, $false, $utf8Bom)
-$script:SkippedWriter = New-Object IO.StreamWriter($script:SkippedPath, $false, $utf8Bom)
-$script:ErrorWriter = New-Object IO.StreamWriter($script:ErrorsPath, $false, $utf8Bom)
-$script:FileLeadWriter = New-Object IO.StreamWriter($script:FileLeadsPath, $false, $utf8Bom)
-$script:IndicatorMatchWriter = New-Object IO.StreamWriter($script:IndicatorMatchesPath, $false, $utf8Bom)
-$script:VssOperationWriter = New-Object IO.StreamWriter($script:VssOperationsPath, $false, $utf8Bom)
+$script:LogWriter = New-Object IO.StreamWriter($script:CollectorLogPath, $script:IsResume, $utf8Bom)
+$script:ManifestWriter = New-Object IO.StreamWriter($script:ManifestPath, $script:IsResume, $utf8Bom)
+$script:SkippedWriter = New-Object IO.StreamWriter($script:SkippedPath, $script:IsResume, $utf8Bom)
+$script:ErrorWriter = New-Object IO.StreamWriter($script:ErrorsPath, $script:IsResume, $utf8Bom)
+$script:FileLeadWriter = New-Object IO.StreamWriter($script:FileLeadsPath, $script:IsResume, $utf8Bom)
+$script:IndicatorMatchWriter = New-Object IO.StreamWriter($script:IndicatorMatchesPath, $script:IsResume, $utf8Bom)
+$script:VssOperationWriter = New-Object IO.StreamWriter($script:VssOperationsPath, $script:IsResume, $utf8Bom)
+$script:FileProvenanceWriter = New-Object IO.StreamWriter($script:FileProvenancePath, $script:IsResume, $utf8Bom)
+$script:NtfsStreamWriter = New-Object IO.StreamWriter($script:NtfsStreamsPath, $script:IsResume, $utf8Bom)
+$script:ArtifactSetWriter = New-Object IO.StreamWriter($script:ArtifactSetsPath, $script:IsResume, $utf8Bom)
 $script:Writers = @(
     $script:LogWriter,
     $script:ManifestWriter,
@@ -609,7 +1270,10 @@ $script:Writers = @(
     $script:ErrorWriter,
     $script:FileLeadWriter,
     $script:IndicatorMatchWriter,
-    $script:VssOperationWriter
+    $script:VssOperationWriter,
+    $script:FileProvenanceWriter,
+    $script:NtfsStreamWriter,
+    $script:ArtifactSetWriter
 )
 foreach ($writer in $script:Writers) {
     $writer.AutoFlush = $true
@@ -663,12 +1327,16 @@ function Write-TsvLine {
     $Writer.WriteLine($line)
 }
 
+if (-not $script:IsResume) {
 Write-TsvLine $script:ManifestWriter @(
     'CollectedUtc', 'AcquisitionStartUtc', 'AcquisitionEndUtc', 'Category',
     'SourcePath', 'DestinationRelativePath', 'SizeBytes',
     'InitialSourceSizeBytes', 'FinalSourceSizeBytes', 'SourceChangedDuringCopy',
     'SourceCreationUtc', 'SourceLastWriteUtc', 'SourceLastAccessUtc',
-    'SHA256', 'Status', 'Notes'
+    'SHA256', 'Status', 'Notes', 'ArtifactSetId', 'SnapshotId',
+    'ConsistencyMode', 'SourceVolumeSerialNumber', 'SourceFileId',
+    'SourceFileSystem', 'SourceLinkCount', 'SourceChangeUtc', 'SourceOwner',
+    'SourceSddlSHA256', 'SourceReadSHA256', 'HashRelationship'
 )
 Write-TsvLine $script:SkippedWriter @(
     'ObservedUtc', 'Category', 'SourcePath', 'SizeBytes', 'CreationUtc',
@@ -686,12 +1354,33 @@ Write-TsvLine $script:FileLeadWriter @(
     'CollectedRelativePath'
 )
 Write-TsvLine $script:IndicatorMatchWriter @(
-    'ObservedUtc', 'Indicator', 'Role', 'Confidence', 'Source', 'Context'
+    'ObservedUtc', 'MatchedVariant', 'IndicatorIds', 'IndicatorTypes',
+    'OriginalValues', 'Role', 'Confidence', 'MetadataConflict',
+    'NormalizationRules', 'Source', 'Context'
 )
 Write-TsvLine $script:VssOperationWriter @(
     'ObservedUtc', 'Action', 'VolumeRoot', 'ShadowId', 'DeviceObject',
     'SourcePath', 'Result', 'Details'
 )
+Write-TsvLine $script:FileProvenanceWriter @(
+    'ObservedUtc', 'SourcePath', 'DestinationRelativePath', 'ArtifactSetId',
+    'SnapshotId', 'ConsistencyMode', 'FileSystem', 'VolumeSerialNumber',
+    'FileId', 'IdentityMethod', 'LinkCount', 'CreationTimeUtc', 'ChangeTimeUtc',
+    'LastWriteTimeUtc', 'LastAccessTimeUtc', 'Attributes', 'NativeAttributes',
+    'IsSparseFile', 'IsReparsePoint', 'IsCompressed', 'IsEncrypted',
+    'ReparseTag', 'Owner', 'Sddl', 'SddlSHA256', 'StreamCount', 'MetadataErrors'
+)
+Write-TsvLine $script:NtfsStreamWriter @(
+    'ObservedUtc', 'SourcePath', 'DestinationRelativePath', 'ArtifactSetId',
+    'StreamName', 'LengthBytes', 'State', 'CollectedRelativePath', 'SHA256', 'Message'
+)
+Write-TsvLine $script:ArtifactSetWriter @(
+    'ArtifactSetId', 'CollectorId', 'LogicalName', 'SourceRoot', 'SnapshotId',
+    'ConsistencyMode', 'AcquisitionStartUtc', 'AcquisitionEndUtc', 'State',
+    'RequestedMembers', 'Discovered', 'Attempted', 'Collected', 'Bytes',
+    'MissingMembers', 'Errors'
+)
+}
 
 function Write-Log {
     param(
@@ -712,13 +1401,256 @@ function Write-Log {
         }
     }
     catch {
-        # The console remains available if the log writer itself fails.
+        Write-Verbose ("Collector log writer failed; console output remains available: {0}" -f $_.Exception.Message)
     }
     Write-Host $line
 }
 
 function Test-CollectionDeadline {
     return ([DateTime]::UtcNow -ge $script:CollectionDeadlineUtc)
+}
+
+function Register-SensitiveScopeRequest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$DataClass,
+
+        [string]$UserSid = 'UNKNOWN',
+
+        [Parameter(Mandatory = $true)]
+        [string]$Application,
+
+        [bool]$Requested = $true,
+
+        [int]$RequestedLookbackDays = 0,
+
+        [Parameter(Mandatory = $true)]
+        [string]$DestinationPrefix
+    )
+
+    if ([string]::IsNullOrWhiteSpace($UserSid)) {
+        $UserSid = 'UNKNOWN'
+    }
+    $decision = Get-WinIRSensitiveDataDecision `
+        -Policy $script:SensitiveDataPolicy `
+        -DataClass $DataClass `
+        -UserSid $UserSid `
+        -Application $Application `
+        -Requested $Requested `
+        -RequestedLookbackDays $RequestedLookbackDays
+    $scopeId = Get-WinIRStableId 'scope' ('{0}|{1}|{2}|{3}|{4}' -f
+        $script:SensitiveDataPolicy.PolicyId,
+        $DataClass,
+        $UserSid,
+        $Application,
+        $DestinationPrefix) 24
+    if ($script:SensitiveScopeById.ContainsKey($scopeId)) {
+        return $script:SensitiveScopeById[$scopeId]
+    }
+    $record = [PSCustomObject]@{
+        SchemaVersion = '1.0.0'
+        ScopeId = $scopeId
+        PolicyId = $decision.PolicyId
+        PolicySHA256 = $decision.PolicySHA256
+        RuleId = $decision.RuleId
+        DataClass = $decision.DataClass
+        UserSid = $decision.UserSid
+        Application = $decision.Application
+        Requested = $decision.Requested
+        Allowed = $decision.Allowed
+        Decision = $decision.Decision
+        RequestedLookbackDays = $decision.RequestedLookbackDays
+        MaximumLookbackDays = $decision.MaximumLookbackDays
+        EffectiveLookbackDays = $decision.EffectiveLookbackDays
+        TimeScopeMethod = $decision.TimeScopeMethod
+        DestinationPrefix = $DestinationPrefix.Replace('\', '/')
+        Justification = $decision.Justification
+        EvaluatedUtc = [DateTime]::UtcNow.ToString('o')
+    }
+    $script:SensitiveScopeById[$scopeId] = $record
+    $script:SensitiveScopeRows.Add($record)
+    if (-not $record.Allowed) {
+        $scopeSourceId = Get-WinIRStableId 'source' ('sensitive-scope|{0}' -f $scopeId) 24
+        [void](Register-SourceCoverage -SourceId $scopeSourceId -CollectorId 'SensitiveDataPolicy' -State 'NotRequested' -Target ("$DataClass/$UserSid/$Application") -Requested:$Requested -Required:$false -Attempted 0 -ConsistencyMode 'PolicyDecision' -Message $record.Decision)
+    }
+    return $record
+}
+
+function Get-SensitiveScopeReconciliationRows {
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($scope in @($script:SensitiveScopeRows | Sort-Object ScopeId)) {
+        $normalizedPrefix = ([string]$scope.DestinationPrefix).Trim('/').ToLowerInvariant()
+        $matchedFiles = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($registeredRecord in $script:RegisteredDestinations.Values) {
+            $relativePath = (Get-RelativePathFromRoot $script:StagingRoot ([string]$registeredRecord.FullPath)).Replace('\', '/').ToLowerInvariant()
+            if (($relativePath -eq $normalizedPrefix) -or
+                $relativePath.StartsWith(($normalizedPrefix + '/'), [StringComparison]::OrdinalIgnoreCase) -or
+                $relativePath.StartsWith(($normalizedPrefix + '_'), [StringComparison]::OrdinalIgnoreCase)) {
+                $matchedFiles.Add($registeredRecord)
+            }
+        }
+        $collectedBytes = [int64]0
+        foreach ($matchedFile in $matchedFiles) {
+            $collectedBytes += [int64]$matchedFile.SizeBytes
+        }
+        $policyViolation = ((-not [bool]$scope.Allowed) -and ($matchedFiles.Count -gt 0))
+        if ($policyViolation) {
+            $script:PartialCollection = $true
+        }
+        $outcome = if ($policyViolation) {
+            'POLICY_VIOLATION'
+        }
+        elseif (-not [bool]$scope.Requested) {
+            'NotRequested'
+        }
+        elseif (-not [bool]$scope.Allowed) {
+            'ExcludedByPolicy'
+        }
+        elseif ($matchedFiles.Count -gt 0) {
+            'Collected'
+        }
+        else {
+            'EmptyOrUnavailable'
+        }
+        $rows.Add([PSCustomObject]@{
+            SchemaVersion = '1.0.0'
+            ScopeId = $scope.ScopeId
+            PolicyId = $scope.PolicyId
+            PolicySHA256 = $scope.PolicySHA256
+            RuleId = $scope.RuleId
+            DataClass = $scope.DataClass
+            UserSid = $scope.UserSid
+            Application = $scope.Application
+            Requested = $scope.Requested
+            Allowed = $scope.Allowed
+            Decision = $scope.Decision
+            RequestedLookbackDays = $scope.RequestedLookbackDays
+            EffectiveLookbackDays = $scope.EffectiveLookbackDays
+            TimeScopeMethod = $scope.TimeScopeMethod
+            DestinationPrefix = $scope.DestinationPrefix
+            CollectedFileCount = $matchedFiles.Count
+            CollectedBytes = $collectedBytes
+            Outcome = $outcome
+            ReconciledUtc = [DateTime]::UtcNow.ToString('o')
+        })
+    }
+    return $rows.ToArray()
+}
+
+function Register-SourceCoverage {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SourceId,
+
+        [Parameter(Mandatory = $true)]
+        [string]$CollectorId,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Collected', 'Empty', 'Unavailable', 'Bounded', 'Failed', 'NotApplicable', 'NotRequested')]
+        [string]$State,
+
+        [string]$Target = '',
+        [bool]$Requested = $true,
+        [bool]$Required = $false,
+        [long]$Discovered = 0,
+        [long]$Attempted = 0,
+        [long]$Collected = 0,
+        [long]$Bytes = 0,
+        [string]$SnapshotId = '',
+        [string]$ConsistencyMode = 'LiveBestEffort',
+        [string]$ErrorIds = '',
+        [string]$Message = '',
+        [string]$AnalyticalImpact = ''
+    )
+
+    $normalizedSourceId = $SourceId.Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($normalizedSourceId)) {
+        throw 'SourceId must not be empty.'
+    }
+    $script:CoverageSequence++
+    $observedUtc = [DateTime]::UtcNow.ToString('o')
+    $record = [PSCustomObject]@{
+        SchemaVersion = '1.0.0'
+        EventSequence = $script:CoverageSequence
+        SourceId = $normalizedSourceId
+        CollectorId = $CollectorId
+        Target = $Target
+        Requested = $Requested
+        Required = $Required
+        State = $State
+        Discovered = $Discovered
+        Attempted = $Attempted
+        Collected = $Collected
+        Bytes = $Bytes
+        SnapshotId = $SnapshotId
+        ConsistencyMode = $ConsistencyMode
+        ErrorIds = $ErrorIds
+        Message = $Message
+        AnalyticalImpact = $AnalyticalImpact
+        ObservedUtc = $observedUtc
+    }
+    $script:SourceCoverageById[$normalizedSourceId] = $record
+    $script:CoverageEventRows.Add($record)
+    return $record
+}
+
+function Get-SourceCoverageRows {
+    return @(
+        $script:SourceCoverageById.Values |
+            Sort-Object CollectorId, SourceId
+    )
+}
+
+function Set-ArtifactSetCoverage {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SourceId,
+
+        [Parameter(Mandatory = $true)]
+        [string]$CollectorId,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$RelativePaths,
+
+        [ValidateSet('All', 'Any')]
+        [string]$MatchMode = 'All',
+
+        [bool]$Required = $true,
+
+        [string]$AnalyticalImpact = ''
+    )
+
+    $found = New-Object 'System.Collections.Generic.List[string]'
+    $missing = New-Object 'System.Collections.Generic.List[string]'
+    $bytes = [int64]0
+    foreach ($relativePath in @($RelativePaths)) {
+        $fullPath = Join-Path $script:StagingRoot $relativePath
+        if (Test-Path -LiteralPath $fullPath -PathType Leaf) {
+            $found.Add($relativePath)
+            $bytes += [int64](Get-Item -LiteralPath $fullPath -Force).Length
+        }
+        else {
+            $missing.Add($relativePath)
+        }
+    }
+
+    $satisfied = if ($MatchMode -eq 'Any') {
+        $found.Count -gt 0
+    }
+    else {
+        ($RelativePaths.Count -gt 0) -and ($missing.Count -eq 0)
+    }
+    $state = if ($satisfied) {
+        'Collected'
+    }
+    elseif ($found.Count -gt 0) {
+        'Failed'
+    }
+    else {
+        'Failed'
+    }
+    $message = 'Found={0}; Missing={1}; Mode={2}' -f ($found -join ';'), ($missing -join ';'), $MatchMode
+    return Register-SourceCoverage -SourceId $SourceId -CollectorId $CollectorId -State $state -Target ($RelativePaths -join ';') -Required:$Required -Discovered $RelativePaths.Count -Attempted $RelativePaths.Count -Collected $found.Count -Bytes $bytes -ConsistencyMode 'GeneratedOrCopiedArtifactSet' -Message $message -AnalyticalImpact $AnalyticalImpact
 }
 
 function Get-CollectionFailureClass {
@@ -832,6 +1764,9 @@ function Write-CollectionError {
     else {
         $script:NonCriticalErrorCount++
     }
+    $errorSourceId = Get-WinIRStableId 'source' ('error|{0}|{1}' -f $Stage, $Target) 24
+    $errorId = if ($null -ne $ErrorRecord) { [string]$ErrorRecord.FullyQualifiedErrorId } else { '' }
+    [void](Register-SourceCoverage -SourceId $errorSourceId -CollectorId $Stage -State 'Failed' -Target $Target -Required:$effectiveMarksPartial -Attempted 1 -ErrorIds $errorId -Message $message -AnalyticalImpact $AnalyticalImpact)
 }
 
 function Write-SkippedArtifact {
@@ -860,7 +1795,7 @@ function Write-SkippedArtifact {
         }
     }
     catch {
-        # Skipped-path metadata is best effort and must never trigger traversal.
+        Write-Verbose ("Skipped-path metadata lookup failed and was omitted: {0}" -f $_.Exception.Message)
     }
     Write-TsvLine $script:SkippedWriter @(
         [DateTime]::UtcNow.ToString('o'),
@@ -883,6 +1818,36 @@ function Write-SkippedArtifact {
             $script:PartialCollection = $true
         }
     }
+    $coverageState = if ($Reason -match '(?i)duplicate source already collected') {
+        'Collected'
+    }
+    elseif ($Reason -match '(?i)\bno events\b|\bempty\b') {
+        'Empty'
+    }
+    elseif ($Reason -match '(?i)no operator-supplied|not requested') {
+        'NotRequested'
+    }
+    elseif ($Reason -match '(?i)intentionally not copied|inventory only') {
+        'NotApplicable'
+    }
+    elseif ($Reason -match '(?i)not found|not present|does not exist') {
+        'NotApplicable'
+    }
+    elseif ($Reason -match '(?i)budget|limit|bounded|deadline|truncat|exceed|oversize') {
+        'Bounded'
+    }
+    elseif ($Reason -match '(?i)unavailable|unsafe|reparse|access denied|rejected') {
+        'Unavailable'
+    }
+    elseif ($MarksPartial) {
+        'Failed'
+    }
+    else {
+        'NotApplicable'
+    }
+    $artifactSourceId = Get-WinIRStableId 'source' ('artifact|{0}|{1}' -f $Category, $SourcePath) 24
+    $coveredCount = if ($coverageState -eq 'Collected') { 1 } else { 0 }
+    [void](Register-SourceCoverage -SourceId $artifactSourceId -CollectorId $Category -State $coverageState -Target $SourcePath -Required:([bool]$MarksPartial) -Discovered ([int]($SizeBytes -gt 0)) -Attempted ([int]($coverageState -in @('Collected', 'Failed', 'Bounded'))) -Collected $coveredCount -Bytes ([Math]::Max([long]0, [long]$SizeBytes)) -Message $Reason)
 }
 
 function Write-IndicatorMatch {
@@ -898,9 +1863,14 @@ function Write-IndicatorMatch {
     $indicatorMetadata = Get-IndicatorMetadata $IndicatorValue
     Write-TsvLine $script:IndicatorMatchWriter @(
         [DateTime]::UtcNow.ToString('o'),
-        $IndicatorValue,
+        $indicatorMetadata.MatchedVariant,
+        $indicatorMetadata.IndicatorIds,
+        $indicatorMetadata.IndicatorTypes,
+        $indicatorMetadata.OriginalValues,
         $indicatorMetadata.Role,
         $indicatorMetadata.Confidence,
+        $indicatorMetadata.MetadataConflict,
+        $indicatorMetadata.NormalizationRules,
         $Source,
         $Context
     )
@@ -1068,6 +2038,7 @@ function Get-OrCreateShadowCopy {
         return $record
     }
     catch {
+        $vssErrorRecord = $_
         if (-not [string]::IsNullOrWhiteSpace($createdShadowId)) {
             try {
                 $orphanShadow = Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction SilentlyContinue |
@@ -1078,11 +2049,11 @@ function Get-OrCreateShadowCopy {
                 }
             }
             catch {
-                # The final cleanup path will report any snapshot that was registered.
+                Write-Verbose ("Immediate orphan VSS cleanup failed; final cleanup will retry registered snapshots: {0}" -f $_.Exception.Message)
             }
         }
-        Write-VssOperation 'Create' '' '' '' $SourcePath 'Failed' $_.Exception.Message
-        Write-Log "VSS fallback unavailable for '$SourcePath': $($_.Exception.Message)" 'WARN'
+        Write-VssOperation 'Create' '' '' '' $SourcePath 'Failed' $vssErrorRecord.Exception.Message
+        Write-Log "VSS fallback unavailable for '$SourcePath': $($vssErrorRecord.Exception.Message)" 'WARN'
         return $null
     }
 }
@@ -1222,36 +2193,8 @@ function Test-CategoryOmissionMarksPartial {
 function Get-EffectiveTotalCeiling {
     param([string]$Category)
 
-    $effectiveTotalCeiling = $script:MaxTotalBytes
-    if ((-not $script:CriticalCollectionCompleted) -and
-        ($Category -ne 'VolatileCore')) {
-        $effectiveTotalCeiling = [Math]::Max(
-            [int64]0,
-            ($effectiveTotalCeiling - $script:CriticalReserveBytes)
-        )
-    }
-    if ((-not $script:ProtectedReserveReleased) -and
-        (-not $script:ProtectedCategories.ContainsKey($Category))) {
-        $effectiveTotalCeiling = [Math]::Min(
-            $effectiveTotalCeiling,
-            [Math]::Max([int64]0, ($script:MaxTotalBytes - $script:ProtectedReserveBytes))
-        )
-    }
-    if ((-not $script:CommunicationsCollectionCompleted) -and
-        ($Category -notin @('Communications', 'CommunicationsSensitive'))) {
-        $effectiveTotalCeiling = [Math]::Min(
-            $effectiveTotalCeiling,
-            [Math]::Max([int64]0, ($script:MaxTotalBytes - $script:CommunicationsReserveBytes))
-        )
-    }
-    if ((-not $script:SensitiveCommunicationsCollectionCompleted) -and
-        ($Category -ne 'CommunicationsSensitive')) {
-        $effectiveTotalCeiling = [Math]::Min(
-            $effectiveTotalCeiling,
-            [Math]::Max([int64]0, ($script:MaxTotalBytes - $script:SensitiveCommunicationsReserveBytes))
-        )
-    }
-    return [int64]$effectiveTotalCeiling
+    $budgetCeiling = Get-WinIRBudgetCeiling -MaximumBytes $script:MaxTotalBytes -Category $Category -CriticalPending:(-not $script:CriticalCollectionCompleted) -CriticalReserveBytes $script:CriticalReserveBytes -ProtectedPending:(-not $script:ProtectedReserveReleased) -ProtectedReserveBytes $script:ProtectedReserveBytes -ProtectedCategories @($script:ProtectedCategories.Keys) -CommunicationsPending:(-not $script:CommunicationsCollectionCompleted) -CommunicationsReserveBytes $script:CommunicationsReserveBytes -SensitiveCommunicationsPending:(-not $script:SensitiveCommunicationsCollectionCompleted) -SensitiveCommunicationsReserveBytes $script:SensitiveCommunicationsReserveBytes
+    return [int64]$budgetCeiling.CeilingBytes
 }
 
 function Test-CategoryBudget {
@@ -1383,14 +2326,9 @@ function Copy-FileWithSharedRead {
 
     $sourceStream = $null
     $destinationStream = $null
+    $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
     try {
-        $shareMode = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
-        $sourceStream = New-Object IO.FileStream(
-            $SourcePath,
-            [IO.FileMode]::Open,
-            [IO.FileAccess]::Read,
-            $shareMode
-        )
+        $sourceStream = Open-WinIRSharedReadStream -Path $SourcePath
         $destinationStream = New-Object IO.FileStream(
             $DestinationPath,
             [IO.FileMode]::Create,
@@ -1407,10 +2345,15 @@ function Copy-FileWithSharedRead {
                 throw "Source grew beyond the remaining per-file, category, or total byte limit during collection."
             }
             $destinationStream.Write($buffer, 0, $bytesRead)
+            [void]$hashAlgorithm.TransformBlock($buffer, 0, $bytesRead, $buffer, 0)
             $totalWritten += $bytesRead
         }
         $destinationStream.Flush()
-        return $totalWritten
+        [void]$hashAlgorithm.TransformFinalBlock((New-Object byte[] 0), 0, 0)
+        return [PSCustomObject]@{
+            Bytes = $totalWritten
+            SourceReadSHA256 = ([BitConverter]::ToString($hashAlgorithm.Hash)).Replace('-', '')
+        }
     }
     finally {
         if ($null -ne $destinationStream) {
@@ -1419,6 +2362,7 @@ function Copy-FileWithSharedRead {
         if ($null -ne $sourceStream) {
             $sourceStream.Dispose()
         }
+        $hashAlgorithm.Dispose()
     }
 }
 
@@ -1441,11 +2385,24 @@ function Copy-ForensicFile {
 
         [string]$BudgetKey = '',
 
-        [Nullable[bool]]$AffectsCompleteness = $null
+        [Nullable[bool]]$AffectsCompleteness = $null,
+
+        [string]$ArtifactSetId = '',
+
+        [AllowNull()]$SnapshotRecord = $null,
+
+        [string]$ConsistencyMode = ''
     )
 
     $destinationCreatedByThisCall = $false
     $destination = ''
+    $shadowSourcePath = ''
+    $copySnapshotId = ''
+    $copyConsistencyMode = if ([string]::IsNullOrWhiteSpace($ConsistencyMode)) { 'LiveSharedRead' } else { $ConsistencyMode }
+    $copyInputPath = ''
+    $sourceDisplayPath = ''
+    $sourceReadSha256 = ''
+    $sourceProvenance = $null
     $marksPartial = if ($PSBoundParameters.ContainsKey('AffectsCompleteness')) {
         [bool]$AffectsCompleteness
     }
@@ -1464,25 +2421,48 @@ function Copy-ForensicFile {
             $DestinationRelativePath += '.evidence'
         }
 
-        if (-not (Test-LocalEvidencePath $SourcePath)) {
+        $sourcePathIsLocal = if ($null -ne $SnapshotRecord) {
+            Test-LocalEvidencePath $SourcePath -AllowMissingLeaf
+        }
+        else {
+            Test-LocalEvidencePath $SourcePath
+        }
+        if (-not $sourcePathIsLocal) {
             Write-SkippedArtifact $Category $SourcePath 0 'Non-local, missing, or reparse-path source rejected'
             return $null
         }
-        if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
-            Write-SkippedArtifact $Category $SourcePath 0 'Not found or not a regular file'
+        $sourceDisplayPath = [IO.Path]::GetFullPath(
+            [Environment]::ExpandEnvironmentVariables($SourcePath.Trim().Trim('"'))
+        )
+        $copyInputPath = $sourceDisplayPath
+        if ($null -ne $SnapshotRecord) {
+            $readPlan = Resolve-WinIRArtifactSetReadPath -SourcePath $sourceDisplayPath -SnapshotRecord $SnapshotRecord
+            $copyInputPath = [string]$readPlan.ReadPath
+            $copySnapshotId = [string]$readPlan.SnapshotId
+            $copyConsistencyMode = [string]$readPlan.ConsistencyMode
+        }
+        if (-not (Test-Path -LiteralPath $copyInputPath -PathType Leaf)) {
+            if ($null -ne $SnapshotRecord) {
+                throw "Source is absent from the selected VSS snapshot: $sourceDisplayPath"
+            }
+            Write-SkippedArtifact $Category $sourceDisplayPath 0 'Not found or not a regular file'
             return $null
         }
 
-        $sourceItem = Get-Item -LiteralPath $SourcePath -Force
+        # For an artifact set, all byte and metadata reads are intentionally
+        # anchored to one snapshot path. The live path remains only the label
+        # and a post-copy divergence signal.
+        $sourceItem = Get-Item -LiteralPath $copyInputPath -Force
+        $sourceProvenance = Get-WinIRFileProvenance -Path $copyInputPath
         if (($sourceItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            Write-SkippedArtifact $Category $SourcePath $sourceItem.Length 'Reparse-point file skipped'
+            Write-SkippedArtifact $Category $sourceDisplayPath $sourceItem.Length 'Reparse-point file skipped'
             return $null
         }
         if ($DestinationRelativePath -notmatch '(?i)\.evidence$') {
             $magicStream = $null
             try {
                 $magicStream = New-Object IO.FileStream(
-                    $sourceItem.FullName,
+                    $copyInputPath,
                     [IO.FileMode]::Open,
                     [IO.FileAccess]::Read,
                     ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
@@ -1497,7 +2477,7 @@ function Copy-ForensicFile {
                 }
             }
             catch {
-                # Failure to inspect two magic bytes does not prevent bounded copying.
+                Write-Verbose ("PE magic-byte inspection failed; bounded copying continues: {0}" -f $_.Exception.Message)
             }
             finally {
                 if ($null -ne $magicStream) {
@@ -1506,21 +2486,21 @@ function Copy-ForensicFile {
             }
         }
 
-        $sourceKey = $sourceItem.FullName.ToLowerInvariant()
+        $sourceKey = $sourceDisplayPath.ToLowerInvariant()
         if ((-not $AllowDuplicateSource) -and $script:CopiedSources.ContainsKey($sourceKey)) {
-            Write-SkippedArtifact $Category $sourceItem.FullName $sourceItem.Length 'Duplicate source already collected'
+            Write-SkippedArtifact $Category $sourceDisplayPath $sourceItem.Length 'Duplicate source already collected'
             return $script:CopiedSources[$sourceKey]
         }
 
         if ($sourceItem.Length -gt $script:MaxFileBytes) {
-            Write-SkippedArtifact $Category $sourceItem.FullName $sourceItem.Length ('Exceeds MaxFileMB={0}' -f $MaxFileMB) -MarksPartial:$marksPartial
+            Write-SkippedArtifact $Category $sourceDisplayPath $sourceItem.Length ('Exceeds MaxFileMB={0}' -f $MaxFileMB) -MarksPartial:$marksPartial
             return $null
         }
 
         $maximumCopyBytes = Get-MaximumAdditionalBytes $Category $CategoryLimitBytes $BudgetKey
         if (($sourceItem.Length -gt $maximumCopyBytes) -or
             (-not (Test-CategoryBudget $Category $sourceItem.Length $CategoryLimitBytes $BudgetKey))) {
-            Write-SkippedArtifact $Category $sourceItem.FullName $sourceItem.Length 'Total or category collection budget reached' -MarksPartial:$marksPartial
+            Write-SkippedArtifact $Category $sourceDisplayPath $sourceItem.Length 'Total or category collection budget reached' -MarksPartial:$marksPartial
             return $null
         }
 
@@ -1530,7 +2510,7 @@ function Copy-ForensicFile {
             (Test-Path -LiteralPath $destination)) {
             $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
             try {
-                $sourcePathHashBytes = $hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($sourceItem.FullName))
+                $sourcePathHashBytes = $hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($sourceDisplayPath))
                 $sourcePathHash = (($sourcePathHashBytes | Select-Object -First 8 | ForEach-Object { $_.ToString('x2') }) -join '')
             }
             finally {
@@ -1546,7 +2526,7 @@ function Copy-ForensicFile {
             $destinationKey = $destination.ToLowerInvariant()
             if ($script:RegisteredDestinations.ContainsKey($destinationKey) -or
                 (Test-Path -LiteralPath $destination)) {
-                throw "Unable to create a unique evidence destination for source: $($sourceItem.FullName)"
+                throw "Unable to create a unique evidence destination for source: $sourceDisplayPath"
             }
         }
         $destinationDirectory = Split-Path -Parent $destination
@@ -1566,7 +2546,9 @@ function Copy-ForensicFile {
                 Start-Sleep -Milliseconds $retryDelayMilliseconds
             }
             try {
-                $copiedBytes = Copy-FileWithSharedRead $sourceItem.FullName $destination $maximumCopyBytes
+                $copyResult = Copy-FileWithSharedRead $copyInputPath $destination $maximumCopyBytes
+                $copiedBytes = [int64]$copyResult.Bytes
+                $sourceReadSha256 = [string]$copyResult.SourceReadSHA256
                 $copySucceeded = $true
                 break
             }
@@ -1578,14 +2560,15 @@ function Copy-ForensicFile {
             }
         }
 
-        if ((-not $copySucceeded) -and
+        if (($null -eq $SnapshotRecord) -and
+            (-not $copySucceeded) -and
             ($null -ne $copyError) -and
             (Test-IsFileLockException $copyError.Exception)) {
             $esentutlExe = Join-Path $script:System32Path 'esentutl.exe'
             if (Test-Path -LiteralPath $esentutlExe -PathType Leaf) {
                 $fallbackResult = Invoke-NativeProcess `
                     $esentutlExe `
-                    @('/y', $sourceItem.FullName, '/d', $destination, '/o') `
+                    @('/y', $sourceDisplayPath, '/d', $destination, '/o') `
                     120 `
                     $destination `
                     $maximumCopyBytes
@@ -1598,24 +2581,40 @@ function Copy-ForensicFile {
                     (Test-Path -LiteralPath $destination -PathType Leaf)) {
                     $copiedBytes = [int64](Get-Item -LiteralPath $destination -Force).Length
                     $copySucceeded = $true
+                    $copyConsistencyMode = 'EsentutlLogicalCopy'
                     $Notes = ($Notes + '; copied with esentutl /y after file-lock error').Trim([char[]]@(';', ' '))
                 }
             }
         }
 
-        if ((-not $copySucceeded) -and
+        if (($null -eq $SnapshotRecord) -and
+            (-not $copySucceeded) -and
             ($null -ne $copyError) -and
             (Test-IsFileLockException $copyError.Exception)) {
             if (Test-Path -LiteralPath $destination -PathType Leaf) {
                 Remove-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
             }
-            $shadowSourcePath = Get-ShadowCopySourcePath $sourceItem.FullName
+            $shadowSourcePath = Get-ShadowCopySourcePath $sourceDisplayPath
             if ((-not [string]::IsNullOrWhiteSpace($shadowSourcePath)) -and
                 (Test-Path -LiteralPath $shadowSourcePath -PathType Leaf)) {
-                $copiedBytes = Copy-FileWithSharedRead $shadowSourcePath $destination $maximumCopyBytes
+                $copyResult = Copy-FileWithSharedRead $shadowSourcePath $destination $maximumCopyBytes
+                $copiedBytes = [int64]$copyResult.Bytes
+                $sourceReadSha256 = [string]$copyResult.SourceReadSHA256
                 $copySucceeded = $true
+                $copyConsistencyMode = 'VolumeShadowCopy'
+                $sourceVolumeRoot = [IO.Path]::GetPathRoot($sourceDisplayPath)
+                $sourceVolumeKey = $sourceVolumeRoot.TrimEnd('\').ToLowerInvariant()
+                $shadowRecord = if ($script:ShadowCopies.ContainsKey($sourceVolumeKey)) {
+                    $script:ShadowCopies[$sourceVolumeKey]
+                }
+                else {
+                    $null
+                }
+                if ($null -ne $shadowRecord) {
+                    $copySnapshotId = [string]$shadowRecord.ShadowId
+                }
                 $Notes = ($Notes + '; copied from collector-created VSS snapshot after file-lock error').Trim([char[]]@(';', ' '))
-                Write-VssOperation 'Copy' ([IO.Path]::GetPathRoot($sourceItem.FullName)) '' '' $sourceItem.FullName 'Success' $shadowSourcePath
+                Write-VssOperation 'Copy' $sourceVolumeRoot $copySnapshotId $(if ($null -ne $shadowRecord) { [string]$shadowRecord.DeviceObject } else { '' }) $sourceDisplayPath 'Success' $shadowSourcePath
             }
         }
 
@@ -1623,7 +2622,7 @@ function Copy-ForensicFile {
             if ($null -ne $copyError) {
                 throw $copyError
             }
-            throw "Unable to copy source file: $($sourceItem.FullName)"
+            throw "Unable to copy source file: $sourceDisplayPath"
         }
         $acquisitionEndUtc = [DateTime]::UtcNow
         $destinationItem = Get-Item -LiteralPath $destination -Force
@@ -1632,7 +2631,7 @@ function Copy-ForensicFile {
         }
         if ($destinationItem.Length -gt $script:MaxFileBytes) {
             Remove-Item -LiteralPath $destination -Force
-            Write-SkippedArtifact $Category $sourceItem.FullName $destinationItem.Length 'Copied output exceeded hard per-file limit and was removed' -MarksPartial:$marksPartial
+            Write-SkippedArtifact $Category $sourceDisplayPath $destinationItem.Length 'Copied output exceeded hard per-file limit and was removed' -MarksPartial:$marksPartial
             return $null
         }
 
@@ -1641,16 +2640,31 @@ function Copy-ForensicFile {
         [IO.File]::SetLastAccessTimeUtc($destination, $sourceItem.LastAccessTimeUtc)
 
         $sha256 = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
+        $hashRelationship = if ([string]::IsNullOrWhiteSpace($sourceReadSha256)) {
+            'SourceReadHashUnavailable'
+        }
+        elseif ($sourceReadSha256 -eq $sha256) {
+            'Match'
+        }
+        else {
+            throw "Source-read SHA-256 does not match the collected file SHA-256 for $sourceDisplayPath."
+        }
         $finalSourceLength = $initialSourceLength
         $sourceChangedDuringCopy = $false
         try {
-            $finalSourceItem = Get-Item -LiteralPath $sourceItem.FullName -Force -ErrorAction Stop
+            $finalSourceItem = Get-Item -LiteralPath $sourceDisplayPath -Force -ErrorAction Stop
             $finalSourceLength = [int64]$finalSourceItem.Length
             $sourceChangedDuringCopy = (($finalSourceLength -ne $initialSourceLength) -or
                 ($finalSourceItem.LastWriteTimeUtc -ne $initialSourceLastWriteUtc))
         }
         catch {
             $sourceChangedDuringCopy = $true
+        }
+        $effectiveConsistencyMode = if ($sourceChangedDuringCopy) {
+            $copyConsistencyMode + ';LiveSourceChangedDuringCopy'
+        }
+        else {
+            $copyConsistencyMode
         }
         $relativeDestination = $destination.Substring($script:StagingRoot.TrimEnd('\').Length).TrimStart('\')
         Add-RegisteredBytes $Category $destination $destinationItem.Length $sha256 $BudgetKey
@@ -1662,7 +2676,7 @@ function Copy-ForensicFile {
             $acquisitionStartUtc.ToString('o'),
             $acquisitionEndUtc.ToString('o'),
             $Category,
-            $sourceItem.FullName,
+            $sourceDisplayPath,
             $relativeDestination,
             $destinationItem.Length,
             $initialSourceLength,
@@ -1673,12 +2687,77 @@ function Copy-ForensicFile {
             $sourceItem.LastAccessTimeUtc.ToString('o'),
             $sha256,
             'Collected',
-            $Notes
+            $Notes,
+            $ArtifactSetId,
+            $copySnapshotId,
+            $effectiveConsistencyMode,
+            $(if ($null -ne $sourceProvenance) { $sourceProvenance.VolumeSerialNumber } else { '' }),
+            $(if ($null -ne $sourceProvenance) { $sourceProvenance.FileId } else { '' }),
+            $(if ($null -ne $sourceProvenance) { $sourceProvenance.FileSystem } else { '' }),
+            $(if ($null -ne $sourceProvenance) { $sourceProvenance.LinkCount } else { 0 }),
+            $(if ($null -ne $sourceProvenance) { $sourceProvenance.ChangeTimeUtc } else { '' }),
+            $(if ($null -ne $sourceProvenance) { $sourceProvenance.Owner } else { '' }),
+            $(if ($null -ne $sourceProvenance) { $sourceProvenance.SddlSHA256 } else { '' }),
+            $sourceReadSha256,
+            $hashRelationship
         )
         $script:ManifestCount++
+        if ($null -ne $sourceProvenance) {
+            Write-TsvLine $script:FileProvenanceWriter @(
+                [DateTime]::UtcNow.ToString('o'),
+                $sourceDisplayPath,
+                $relativeDestination,
+                $ArtifactSetId,
+                $copySnapshotId,
+                $effectiveConsistencyMode,
+                $sourceProvenance.FileSystem,
+                $sourceProvenance.VolumeSerialNumber,
+                $sourceProvenance.FileId,
+                $sourceProvenance.IdentityMethod,
+                $sourceProvenance.LinkCount,
+                $sourceProvenance.CreationTimeUtc,
+                $sourceProvenance.ChangeTimeUtc,
+                $sourceProvenance.LastWriteTimeUtc,
+                $sourceProvenance.LastAccessTimeUtc,
+                $sourceProvenance.Attributes,
+                $sourceProvenance.NativeAttributes,
+                $sourceProvenance.IsSparseFile,
+                $sourceProvenance.IsReparsePoint,
+                $sourceProvenance.IsCompressed,
+                $sourceProvenance.IsEncrypted,
+                $sourceProvenance.ReparseTag,
+                $sourceProvenance.Owner,
+                $sourceProvenance.Sddl,
+                $sourceProvenance.SddlSHA256,
+                @($sourceProvenance.Streams).Count,
+                (@($sourceProvenance.MetadataErrors) -join ';')
+            )
+            foreach ($sourceStreamRecord in @($sourceProvenance.Streams)) {
+                if ([string]$sourceStreamRecord.Stream -in @(':$DATA', '::$DATA')) {
+                    Write-TsvLine $script:NtfsStreamWriter @(
+                        [DateTime]::UtcNow.ToString('o'),
+                        $sourceDisplayPath,
+                        $relativeDestination,
+                        $ArtifactSetId,
+                        $sourceStreamRecord.Stream,
+                        $sourceStreamRecord.Length,
+                        'MainDataStreamCollected',
+                        $relativeDestination,
+                        $sha256,
+                        ''
+                    )
+                }
+                else {
+                    [void](Copy-WinIRAlternateDataStream -SourcePath $sourceDisplayPath -ReadPath $copyInputPath -MainDestinationRelativePath $relativeDestination -StreamName ([string]$sourceStreamRecord.Stream) -StreamLength ([int64]$sourceStreamRecord.Length) -ArtifactSetId $ArtifactSetId -SnapshotId $copySnapshotId -ConsistencyMode $effectiveConsistencyMode -SourceProvenance $sourceProvenance -AffectsCompleteness $marksPartial)
+                }
+            }
+        }
+        $copiedSourceId = Get-WinIRStableId 'source' ('artifact|{0}|{1}' -f $Category, $sourceDisplayPath) 24
+        [void](Register-SourceCoverage -SourceId $copiedSourceId -CollectorId $Category -State 'Collected' -Target $sourceDisplayPath -Required:$marksPartial -Discovered 1 -Attempted 1 -Collected 1 -Bytes $destinationItem.Length -SnapshotId $copySnapshotId -ConsistencyMode $effectiveConsistencyMode -Message $Notes)
         return $relativeDestination
     }
     catch {
+        $copyErrorRecord = $_
         try {
             if ($destinationCreatedByThisCall -and
                 (-not [string]::IsNullOrWhiteSpace($destination)) -and
@@ -1687,17 +2766,296 @@ function Copy-ForensicFile {
             }
         }
         catch {
-            # The original error is the important one.
+            Write-Verbose ("Cleanup after a failed forensic copy also failed: {0}" -f $_.Exception.Message)
         }
-        $failureClass = Get-CollectionFailureClass $_
+        $failureClass = Get-CollectionFailureClass $copyErrorRecord
         if ((-not $marksPartial) -and ($failureClass -in @('AccessDenied', 'Unavailable'))) {
-            Write-SkippedArtifact $Category $SourcePath 0 ("Supplemental source could not be copied; FailureClass={0}; Message={1}" -f $failureClass, $_.Exception.Message)
+            Write-SkippedArtifact $Category $SourcePath 0 ("Supplemental source could not be copied; FailureClass={0}; Message={1}" -f $failureClass, $copyErrorRecord.Exception.Message)
         }
         else {
-            Write-CollectionError 'Copy-ForensicFile' $SourcePath $_ -MarksPartial:$marksPartial
+            Write-CollectionError 'Copy-ForensicFile' $SourcePath $copyErrorRecord -MarksPartial:$marksPartial
         }
+        $failedCopySourceId = Get-WinIRStableId 'source' ('artifact|{0}|{1}' -f $Category, $SourcePath) 24
+        [void](Register-SourceCoverage -SourceId $failedCopySourceId -CollectorId $Category -State 'Failed' -Target $SourcePath -Required:$marksPartial -Attempted 1 -ErrorIds ([string]$copyErrorRecord.FullyQualifiedErrorId) -Message $copyErrorRecord.Exception.Message)
         return $null
     }
+}
+
+function Copy-WinIRAlternateDataStream {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SourcePath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ReadPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$MainDestinationRelativePath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$StreamName,
+
+        [long]$StreamLength,
+
+        [string]$ArtifactSetId = '',
+
+        [string]$SnapshotId = '',
+
+        [string]$ConsistencyMode = 'LiveSharedRead',
+
+        [AllowNull()]$SourceProvenance = $null,
+
+        [bool]$AffectsCompleteness = $true
+    )
+
+    $streamSourceLabel = $SourcePath + ':' + $StreamName
+    if ($StreamLength -eq 0) {
+        Write-TsvLine $script:NtfsStreamWriter @(
+            [DateTime]::UtcNow.ToString('o'), $SourcePath, $MainDestinationRelativePath,
+            $ArtifactSetId, $StreamName, 0, 'Empty', '', '', 'Alternate stream exists but is empty'
+        )
+        return $true
+    }
+    if (($StreamLength -lt 0) -or
+        ($StreamLength -gt $script:MaxFileBytes) -or
+        (($script:AlternateDataStreamBytes + $StreamLength) -gt $script:MaxAlternateDataStreamBytes) -or
+        (-not (Test-CategoryBudget 'NTFSStreams' $StreamLength $script:MaxAlternateDataStreamBytes))) {
+        Write-TsvLine $script:NtfsStreamWriter @(
+            [DateTime]::UtcNow.ToString('o'), $SourcePath, $MainDestinationRelativePath,
+            $ArtifactSetId, $StreamName, $StreamLength, 'Bounded', '', '',
+            'Alternate stream body exceeded the per-stream or aggregate ADS budget'
+        )
+        $adsBoundedSourceId = Get-WinIRStableId 'source' ('ads|{0}|{1}' -f $SourcePath, $StreamName) 24
+        [void](Register-SourceCoverage -SourceId $adsBoundedSourceId -CollectorId 'NTFSStreams' -State 'Bounded' -Target $streamSourceLabel -Required:$AffectsCompleteness -Discovered 1 -Attempted 0 -ConsistencyMode $ConsistencyMode -Message 'Alternate stream body exceeded the ADS budget')
+        if ($AffectsCompleteness) {
+            $script:PartialCollection = $true
+        }
+        return $false
+    }
+
+    $sourceId = Get-WinIRStableId 'stream-owner' $SourcePath 24
+    $streamId = Get-WinIRStableId 'stream' ($SourcePath + '|' + $StreamName) 24
+    $safeStreamName = Get-SafeFileName $StreamName
+    $destinationRelativePath = "14_NTFS\AlternateDataStreams\$sourceId\${safeStreamName}_${streamId}.ads.evidence"
+    $destinationPath = Get-StagingDestination $destinationRelativePath
+    $destinationDirectory = Split-Path -Parent $destinationPath
+    if (-not (Test-Path -LiteralPath $destinationDirectory -PathType Container)) {
+        New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+    }
+    $streamReadPath = $ReadPath + ':' + $StreamName
+    try {
+        $maximumBytes = Get-MaximumAdditionalBytes 'NTFSStreams' $script:MaxAlternateDataStreamBytes
+        $copyResult = Copy-FileWithSharedRead $streamReadPath $destinationPath $maximumBytes
+        $destinationItem = Get-Item -LiteralPath $destinationPath -Force
+        if ([int64]$copyResult.Bytes -ne [int64]$destinationItem.Length) {
+            throw 'Alternate stream byte count differs from the collected stream body.'
+        }
+        $sha256 = (Get-FileHash -LiteralPath $destinationPath -Algorithm SHA256).Hash
+        if ([string]$copyResult.SourceReadSHA256 -ne $sha256) {
+            throw 'Alternate stream source-read hash differs from the collected stream body hash.'
+        }
+        $script:AlternateDataStreamBytes += [int64]$destinationItem.Length
+        Add-RegisteredBytes 'NTFSStreams' $destinationPath $destinationItem.Length $sha256
+        Write-TsvLine $script:ManifestWriter @(
+            [DateTime]::UtcNow.ToString('o'),
+            [DateTime]::UtcNow.ToString('o'),
+            [DateTime]::UtcNow.ToString('o'),
+            'NTFSStreams',
+            $streamSourceLabel,
+            $destinationRelativePath,
+            $destinationItem.Length,
+            $StreamLength,
+            $StreamLength,
+            $false,
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.CreationTimeUtc } else { '' }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.LastWriteTimeUtc } else { '' }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.LastAccessTimeUtc } else { '' }),
+            $sha256,
+            'Collected',
+            'NTFS alternate data stream body preserved as inert evidence',
+            $ArtifactSetId,
+            $SnapshotId,
+            $ConsistencyMode,
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.VolumeSerialNumber } else { '' }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.FileId } else { '' }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.FileSystem } else { '' }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.LinkCount } else { 0 }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.ChangeTimeUtc } else { '' }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.Owner } else { '' }),
+            $(if ($null -ne $SourceProvenance) { $SourceProvenance.SddlSHA256 } else { '' }),
+            $copyResult.SourceReadSHA256,
+            'Match'
+        )
+        $script:ManifestCount++
+        Write-TsvLine $script:NtfsStreamWriter @(
+            [DateTime]::UtcNow.ToString('o'), $SourcePath, $MainDestinationRelativePath,
+            $ArtifactSetId, $StreamName, $StreamLength, 'Collected',
+            $destinationRelativePath, $sha256, 'Alternate stream body preserved as inert evidence'
+        )
+        $adsSourceId = Get-WinIRStableId 'source' ('ads|{0}|{1}' -f $SourcePath, $StreamName) 24
+        [void](Register-SourceCoverage -SourceId $adsSourceId -CollectorId 'NTFSStreams' -State 'Collected' -Target $streamSourceLabel -Required:$AffectsCompleteness -Discovered 1 -Attempted 1 -Collected 1 -Bytes $destinationItem.Length -SnapshotId $SnapshotId -ConsistencyMode $ConsistencyMode)
+        return $true
+    }
+    catch {
+        $adsErrorRecord = $_
+        if (Test-Path -LiteralPath $destinationPath -PathType Leaf) {
+            Remove-Item -LiteralPath $destinationPath -Force -ErrorAction SilentlyContinue
+        }
+        Write-TsvLine $script:NtfsStreamWriter @(
+            [DateTime]::UtcNow.ToString('o'), $SourcePath, $MainDestinationRelativePath,
+            $ArtifactSetId, $StreamName, $StreamLength, 'Failed', '', '', $adsErrorRecord.Exception.Message
+        )
+        Write-CollectionError 'NTFSStreams' $streamSourceLabel $adsErrorRecord -MarksPartial:$AffectsCompleteness -AnalyticalImpact 'An existing alternate data stream body could not be preserved'
+        return $false
+    }
+}
+
+function Copy-ForensicArtifactSet {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SourceRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$DestinationRelativeRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Category,
+
+        [Parameter(Mandatory = $true)]
+        [string]$LogicalName,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$MemberNames,
+
+        [string[]]$RequiredMemberNames = @(),
+
+        [string]$Notes = '',
+
+        [long]$CategoryLimitBytes = 0,
+
+        [Nullable[bool]]$AffectsCompleteness = $null,
+
+        [string]$AnalyticalImpact = ''
+    )
+
+    if (($RequiredMemberNames.Count -eq 0) -and ($MemberNames.Count -gt 0)) {
+        $RequiredMemberNames = @($MemberNames[0])
+    }
+    $marksPartial = if ($PSBoundParameters.ContainsKey('AffectsCompleteness')) {
+        [bool]$AffectsCompleteness
+    }
+    else {
+        Test-CategoryOmissionMarksPartial $Category
+    }
+    $descriptor = New-WinIRArtifactSetDescriptor -RunId $script:RunId -CollectorId $Category -LogicalName $LogicalName -SourceRoot $SourceRoot -RequestedMembers $MemberNames
+    $descriptor.AcquisitionStartUtc = [DateTime]::UtcNow.ToString('o')
+    $missingMembers = New-Object 'System.Collections.Generic.List[string]'
+    $errors = New-Object 'System.Collections.Generic.List[string]'
+    $existingMembers = New-Object 'System.Collections.Generic.List[object]'
+    $collectedMembers = New-Object 'System.Collections.Generic.List[string]'
+    $collectedBytes = [int64]0
+
+    if ((-not (Test-LocalEvidencePath $SourceRoot)) -or
+        (-not (Test-Path -LiteralPath $SourceRoot -PathType Container))) {
+        $descriptor.State = 'NotApplicable'
+        foreach ($memberName in @($MemberNames)) {
+            $missingMembers.Add($memberName)
+        }
+    }
+    else {
+        foreach ($memberName in @($MemberNames)) {
+            $memberPath = Join-Path $SourceRoot $memberName
+            if (Test-Path -LiteralPath $memberPath -PathType Leaf) {
+                $existingMembers.Add([PSCustomObject]@{
+                    Name = $memberName
+                    Path = $memberPath
+                    Required = ($memberName -in $RequiredMemberNames)
+                })
+            }
+            else {
+                $missingMembers.Add($memberName)
+            }
+        }
+        $descriptor.Discovered = $existingMembers.Count
+
+        $snapshotRecord = $null
+        if (($existingMembers.Count -gt 0) -and $script:VssFallbackEnabled) {
+            $snapshotRecord = Get-OrCreateShadowCopy $existingMembers[0].Path
+        }
+        if ($null -ne $snapshotRecord) {
+            $descriptor.SnapshotId = [string]$snapshotRecord.ShadowId
+            $descriptor.ConsistencyMode = 'VolumeShadowCopy'
+        }
+        else {
+            $descriptor.ConsistencyMode = 'LiveBoundedWindow'
+        }
+
+        foreach ($member in $existingMembers) {
+            if (Test-CollectionDeadline) {
+                $errors.Add('Overall runtime budget reached before all artifact-set members were attempted.')
+                break
+            }
+            $descriptor.Attempted++
+            $destinationRelativePath = Join-Path $DestinationRelativeRoot $member.Name
+            $collectedRelativePath = Copy-ForensicFile -SourcePath $member.Path -DestinationRelativePath $destinationRelativePath -Category $Category -Notes $Notes -CategoryLimitBytes $CategoryLimitBytes -AffectsCompleteness ([bool]($marksPartial -and $member.Required)) -ArtifactSetId $descriptor.ArtifactSetId -SnapshotRecord $snapshotRecord -ConsistencyMode $descriptor.ConsistencyMode
+            if (-not [string]::IsNullOrWhiteSpace([string]$collectedRelativePath)) {
+                $collectedMembers.Add($member.Name)
+                $descriptor.Collected++
+                $collectedPath = Join-Path $script:StagingRoot $collectedRelativePath
+                if (Test-Path -LiteralPath $collectedPath -PathType Leaf) {
+                    $collectedBytes += [int64](Get-Item -LiteralPath $collectedPath -Force).Length
+                }
+            }
+            else {
+                $errors.Add("Member collection failed or was bounded: $($member.Name)")
+            }
+        }
+
+        $requiredPresent = @($RequiredMemberNames | Where-Object { $_ -in @($existingMembers | ForEach-Object { $_.Name }) })
+        $requiredCollected = @($RequiredMemberNames | Where-Object { $_ -in $collectedMembers })
+        if ((Test-CollectionDeadline) -and ($descriptor.Attempted -lt $descriptor.Discovered)) {
+            $descriptor.State = 'Bounded'
+        }
+        elseif ($requiredPresent.Count -eq 0) {
+            $descriptor.State = 'Empty'
+        }
+        elseif ($requiredCollected.Count -ne $RequiredMemberNames.Count) {
+            $descriptor.State = 'Failed'
+        }
+        elseif ($errors.Count -gt 0) {
+            $descriptor.State = 'Failed'
+        }
+        else {
+            $descriptor.State = 'Collected'
+        }
+    }
+
+    $descriptor.Bytes = $collectedBytes
+    $descriptor.MissingMembers = $missingMembers.ToArray()
+    $descriptor.Errors = $errors.ToArray()
+    $descriptor.AcquisitionEndUtc = [DateTime]::UtcNow.ToString('o')
+    $script:ArtifactSetRows.Add($descriptor)
+    Write-TsvLine $script:ArtifactSetWriter @(
+        $descriptor.ArtifactSetId,
+        $descriptor.CollectorId,
+        $descriptor.LogicalName,
+        $descriptor.SourceRoot,
+        $descriptor.SnapshotId,
+        $descriptor.ConsistencyMode,
+        $descriptor.AcquisitionStartUtc,
+        $descriptor.AcquisitionEndUtc,
+        $descriptor.State,
+        (@($descriptor.RequestedMembers) -join ';'),
+        $descriptor.Discovered,
+        $descriptor.Attempted,
+        $descriptor.Collected,
+        $descriptor.Bytes,
+        (@($descriptor.MissingMembers) -join ';'),
+        (@($descriptor.Errors) -join ';')
+    )
+    $artifactSetSourceId = Get-WinIRStableId 'source' ('artifact-set|{0}' -f $descriptor.ArtifactSetId) 24
+    [void](Register-SourceCoverage -SourceId $artifactSetSourceId -CollectorId $Category -State $descriptor.State -Target $descriptor.SourceRoot -Required:$marksPartial -Discovered $descriptor.Discovered -Attempted $descriptor.Attempted -Collected $descriptor.Collected -Bytes $descriptor.Bytes -SnapshotId $descriptor.SnapshotId -ConsistencyMode $descriptor.ConsistencyMode -Message ((@($descriptor.Errors) + @($descriptor.MissingMembers)) -join ';') -AnalyticalImpact $AnalyticalImpact)
+    return $descriptor
 }
 
 function Register-GeneratedFile {
@@ -1748,9 +3106,24 @@ function Register-GeneratedFile {
             $item.LastAccessTimeUtc.ToString('o'),
             $sha256,
             'Generated',
-            $Notes
+            $Notes,
+            '',
+            '',
+            'GeneratedLiveSnapshot',
+            '',
+            '',
+            '',
+            0,
+            '',
+            '',
+            '',
+            '',
+            'Generated'
         )
         $script:ManifestCount++
+        $generatedSourceId = Get-WinIRStableId 'source' ('generated|{0}|{1}' -f $Category, $relativeDestination) 24
+        $generatedState = if ($item.Length -eq 0) { 'Empty' } else { 'Collected' }
+        [void](Register-SourceCoverage -SourceId $generatedSourceId -CollectorId $Category -State $generatedState -Target $relativeDestination -Required:(Test-CategoryOmissionMarksPartial $Category) -Discovered 1 -Attempted 1 -Collected 1 -Bytes $item.Length -ConsistencyMode 'GeneratedLiveSnapshot' -Message $Notes)
         return $true
     }
     catch {
@@ -1930,15 +3303,12 @@ function Export-ClixmlArtifact {
 }
 
 function ConvertTo-ProcessArgument {
-    param([string]$Argument)
+    param(
+        [AllowNull()]
+        [string]$Argument
+    )
 
-    if ($null -eq $Argument) {
-        return '""'
-    }
-    if ($Argument -notmatch '[\s"]') {
-        return $Argument
-    }
-    return '"' + $Argument.Replace('"', '\"') + '"'
+    return ConvertTo-WinIRProcessArgument $Argument
 }
 
 function Invoke-NativeProcess {
@@ -1965,6 +3335,13 @@ function Invoke-NativeProcess {
         CaptureTruncated = $false
         DeadlineReached = $false
         TerminationFailed = $false
+        JobAssigned = $false
+        JobProcessId = $null
+        JobTerminationAttempted = $false
+        JobTerminationReason = ''
+        JobProcessIdsBeforeTermination = ''
+        JobActiveProcessesAfterTermination = $null
+        ResidualProcessIds = ''
         StdOut = ''
         StdErr = ''
     }
@@ -1993,18 +3370,16 @@ function Invoke-NativeProcess {
         $argumentText = (($Arguments | ForEach-Object { ConvertTo-ProcessArgument $_ }) -join ' ')
         $result.Arguments = $argumentText
 
-        $startInfo = New-Object Diagnostics.ProcessStartInfo
-        $startInfo.FileName = $resolvedExecutable
-        $startInfo.Arguments = $argumentText
-        $startInfo.UseShellExecute = $false
-        $startInfo.CreateNoWindow = $true
-        $startInfo.RedirectStandardOutput = $true
-        $startInfo.RedirectStandardError = $true
-        $process = New-Object Diagnostics.Process
-        $process.StartInfo = $startInfo
-        if (-not $process.Start()) {
-            throw "Native process failed to start: $resolvedExecutable"
+        $commandLine = ConvertTo-ProcessArgument $resolvedExecutable
+        if (-not [string]::IsNullOrWhiteSpace($argumentText)) {
+            $commandLine += ' ' + $argumentText
         }
+        $process = Start-WinIRJobProcess `
+            -ApplicationPath $resolvedExecutable `
+            -CommandLine $commandLine `
+            -WorkingDirectory ([IO.Path]::GetDirectoryName($resolvedExecutable))
+        $result.JobAssigned = $true
+        $result.JobProcessId = [int]$process.ProcessId
         $stdoutCopyStream = New-Object IO.FileStream(
             $stdoutPath,
             [IO.FileMode]::Create,
@@ -2017,11 +3392,11 @@ function Invoke-NativeProcess {
             [IO.FileAccess]::Write,
             [IO.FileShare]::Read
         )
-        $stdoutCopyTask = $process.StandardOutput.BaseStream.CopyToAsync($stdoutCopyStream)
-        $stderrCopyTask = $process.StandardError.BaseStream.CopyToAsync($stderrCopyStream)
+        $stdoutCopyTask = $process.StandardOutput.CopyToAsync($stdoutCopyStream)
+        $stderrCopyTask = $process.StandardError.CopyToAsync($stderrCopyStream)
 
         $startedUtc = [DateTime]::UtcNow
-        while (-not $process.HasExited) {
+        while ([uint32]$process.ActiveProcessCount -gt 0) {
             if (([DateTime]::UtcNow - $startedUtc).TotalSeconds -ge $TimeoutSeconds) {
                 $result.TimedOut = $true
                 break
@@ -2056,29 +3431,41 @@ function Invoke-NativeProcess {
                 }
             }
             Start-Sleep -Milliseconds 200
-            $process.Refresh()
         }
 
-        if (-not $process.HasExited) {
-            try {
-                $process.Kill()
+        if ([uint32]$process.ActiveProcessCount -gt 0) {
+            $result.JobTerminationAttempted = $true
+            if ($result.TimedOut) {
+                $result.JobTerminationReason = 'Timeout'
             }
-            catch {
-                # Best effort only.
+            elseif ($result.DeadlineReached) {
+                $result.JobTerminationReason = 'CollectionDeadline'
             }
-            $killDeadline = [DateTime]::UtcNow.AddSeconds(5)
-            while ((-not $process.HasExited) -and ([DateTime]::UtcNow -lt $killDeadline)) {
-                Start-Sleep -Milliseconds 100
-                $process.Refresh()
+            elseif ($result.CaptureLimitExceeded) {
+                $result.JobTerminationReason = 'CaptureLimit'
             }
-            if (-not $process.HasExited) {
+            elseif ($result.OutputLimitExceeded) {
+                $result.JobTerminationReason = 'OutputLimit'
+            }
+            else {
+                $result.JobTerminationReason = 'Watchdog'
+            }
+            $termination = Stop-WinIRJobProcess -JobProcess $process -WaitMilliseconds 5000
+            $result.JobProcessIdsBeforeTermination = @($termination.ProcessIdsBeforeTermination) -join ','
+            $result.JobActiveProcessesAfterTermination = [uint32]$termination.ActiveProcessCountAfterTermination
+            $result.ResidualProcessIds = @($termination.ResidualProcessIds) -join ','
+            if (-not $termination.Success) {
                 $result.TerminationFailed = $true
                 $script:NativeTerminationFailure = $true
+                if (-not [string]::IsNullOrWhiteSpace([string]$termination.Error)) {
+                    $result.StdErr = 'Job termination error: ' + [string]$termination.Error
+                }
             }
         }
-        if ($process.HasExited) {
-            $process.WaitForExit()
-            $process.Refresh()
+        else {
+            $result.JobActiveProcessesAfterTermination = [uint32]0
+        }
+        if ($process.ParentHasExited) {
             $result.ExitCode = [int]$process.ExitCode
         }
 
@@ -2197,6 +3584,13 @@ function Invoke-NativeTextCapture {
             ('CaptureTruncated: {0}' -f $result.CaptureTruncated),
             ('DeadlineReached: {0}' -f $result.DeadlineReached),
             ('TerminationFailed: {0}' -f $result.TerminationFailed),
+            ('JobAssigned: {0}' -f $result.JobAssigned),
+            ('JobProcessId: {0}' -f $result.JobProcessId),
+            ('JobTerminationAttempted: {0}' -f $result.JobTerminationAttempted),
+            ('JobTerminationReason: {0}' -f $result.JobTerminationReason),
+            ('JobProcessIdsBeforeTermination: {0}' -f $result.JobProcessIdsBeforeTermination),
+            ('JobActiveProcessesAfterTermination: {0}' -f $result.JobActiveProcessesAfterTermination),
+            ('ResidualProcessIds: {0}' -f $result.ResidualProcessIds),
             '--- STDOUT ---',
             $result.StdOut,
             '--- STDERR ---',
@@ -2369,6 +3763,7 @@ function Get-BoundedFileList {
     )
 
     $results = New-Object 'System.Collections.Generic.List[IO.FileInfo]'
+    $eligibleFiles = New-Object 'System.Collections.Generic.List[IO.FileInfo]'
     if ((-not (Test-LocalEvidencePath $RootPath)) -or
         (-not (Test-Path -LiteralPath $RootPath -PathType Container))) {
         return $results
@@ -2381,11 +3776,11 @@ function Get-BoundedFileList {
     $enumerationBoundReached = $false
 
     while (($queue.Count -gt 0) -and
-        ($results.Count -lt $MaxFiles) -and
         ($visitedDirectories -lt $MaxDirectories) -and
         ($examinedEntries -lt $MaxExaminedEntries)) {
         if (Test-CollectionDeadline) {
             Write-SkippedArtifact $BoundsCategory $RootPath 0 'Overall runtime budget reached during enumeration' -MarksPartial:$BoundsAffectCompleteness
+            $enumerationBoundReached = $true
             break
         }
         $entry = $queue.Dequeue()
@@ -2398,7 +3793,7 @@ function Get-BoundedFileList {
 
             foreach ($filePath in [IO.Directory]::EnumerateFiles($entry.Path)) {
                 $examinedEntries++
-                if (($results.Count -ge $MaxFiles) -or ($examinedEntries -ge $MaxExaminedEntries)) {
+                if ($examinedEntries -ge $MaxExaminedEntries) {
                     $enumerationBoundReached = $true
                     break
                 }
@@ -2417,7 +3812,7 @@ function Get-BoundedFileList {
                             continue
                         }
                     }
-                    $results.Add($fileInfo)
+                    $eligibleFiles.Add($fileInfo)
                 }
                 catch {
                     Write-CollectionError 'Get-BoundedFileList.File' $filePath $_ -MarksPartial:$BoundsAffectCompleteness
@@ -2428,6 +3823,7 @@ function Get-BoundedFileList {
             }
 
             if ($entry.Depth -lt $MaxDepth) {
+                $childDirectories = New-Object 'System.Collections.Generic.List[object]'
                 foreach ($directoryPath in [IO.Directory]::EnumerateDirectories($entry.Path)) {
                     $examinedEntries++
                     if ($examinedEntries -ge $MaxExaminedEntries) {
@@ -2437,15 +3833,22 @@ function Get-BoundedFileList {
                     try {
                         $childDirectory = New-Object IO.DirectoryInfo($directoryPath)
                         if (($childDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
-                            $queue.Enqueue([PSCustomObject]@{
+                            $childDirectories.Add([PSCustomObject]@{
                                 Path = $childDirectory.FullName
                                 Depth = $entry.Depth + 1
+                                Rank = Get-WinIRSeededRank -Seed $script:EnumerationSeed -Key $childDirectory.FullName.ToLowerInvariant()
                             })
                         }
                     }
                     catch {
                         Write-CollectionError 'Get-BoundedFileList.Directory' $directoryPath $_ -MarksPartial:$BoundsAffectCompleteness
                     }
+                }
+                foreach ($childDirectoryRecord in @($childDirectories | Sort-Object Rank, Path)) {
+                    $queue.Enqueue([PSCustomObject]@{
+                        Path = $childDirectoryRecord.Path
+                        Depth = $childDirectoryRecord.Depth
+                    })
                 }
             }
         }
@@ -2454,14 +3857,26 @@ function Get-BoundedFileList {
         }
     }
 
-    if ($enumerationBoundReached -or ($queue.Count -gt 0)) {
-        Write-SkippedArtifact $BoundsCategory $RootPath 0 ("Enumeration bounded at AcceptedFiles={0}, Directories={1}, ExaminedEntries={2}, Depth={3}" -f $results.Count, $visitedDirectories, $examinedEntries, $MaxDepth) -MarksPartial:$BoundsAffectCompleteness
+    $sampledFiles = @(
+        Select-WinIRStratifiedRecords -Records $eligibleFiles.ToArray() -MaxCount $MaxFiles -Seed $script:EnumerationSeed -KeyProperty 'FullName' -TimestampProperty 'LastWriteTimeUtc'
+    )
+    foreach ($sampledFile in $sampledFiles) {
+        $results.Add($sampledFile)
+    }
+    $selectionBoundReached = ($eligibleFiles.Count -gt $results.Count)
+    $bounded = [bool]($enumerationBoundReached -or ($queue.Count -gt 0) -or $selectionBoundReached)
+    if ($bounded) {
+        Write-SkippedArtifact $BoundsCategory $RootPath 0 ("Enumeration bounded at EligibleFiles={0}, SelectedFiles={1}, Directories={2}, ExaminedEntries={3}, Depth={4}; Selection=SeededTimePathStrata" -f $eligibleFiles.Count, $results.Count, $visitedDirectories, $examinedEntries, $MaxDepth) -MarksPartial:$BoundsAffectCompleteness
     }
     if ($null -ne $CoverageState) {
-        $CoverageState['EnumerationWasBounded'] = [bool]($enumerationBoundReached -or ($queue.Count -gt 0))
+        $CoverageState['EnumerationWasBounded'] = $bounded
         $CoverageState['AcceptedFiles'] = $results.Count
+        $CoverageState['EligibleFiles'] = $eligibleFiles.Count
         $CoverageState['VisitedDirectories'] = $visitedDirectories
         $CoverageState['ExaminedEntries'] = $examinedEntries
+        $CoverageState['PopulationComplete'] = [bool]((-not $enumerationBoundReached) -and ($queue.Count -eq 0))
+        $CoverageState['SelectionMethod'] = 'SeededTimePathStrata'
+        $CoverageState['SelectionSeedId'] = Get-WinIRStableId 'enumeration-seed' $script:EnumerationSeed 16
     }
     return $results
 }
@@ -2558,7 +3973,7 @@ function Get-ZoneIdentifier {
         }
     }
     catch {
-        # Absence of a Zone.Identifier stream is normal.
+        Write-Verbose ("Zone.Identifier is absent or unreadable: {0}" -f $_.Exception.Message)
     }
     return [PSCustomObject]$result
 }
@@ -2574,7 +3989,7 @@ function Get-EmbeddedSignerSubject {
         }
     }
     catch {
-        # Unsigned files are expected.
+        Write-Verbose ("Embedded signer subject is unavailable: {0}" -f $_.Exception.Message)
     }
     finally {
         if ($null -ne $certificate) {
@@ -2672,8 +4087,52 @@ function Copy-SelectedFilesFromTree {
         [Nullable[bool]]$AffectsCompleteness = $null
     )
 
-    if ((-not (Test-LocalEvidencePath $RootPath)) -or
-        (-not (Test-Path -LiteralPath $RootPath -PathType Container))) {
+    $boundsAffectCompleteness = if ($PSBoundParameters.ContainsKey('AffectsCompleteness')) {
+        [bool]$AffectsCompleteness
+    }
+    else {
+        Test-CategoryOmissionMarksPartial $Category
+    }
+    $selectionSourceId = Get-WinIRStableId 'source' ('selection|{0}|{1}|{2}' -f $Category, $RootPath, $DestinationRelativeRoot) 24
+    $rootIsLocal = Test-LocalEvidencePath $RootPath
+    $rootExists = $rootIsLocal -and (Test-Path -LiteralPath $RootPath -PathType Container)
+    if (-not $rootExists) {
+        $missingRootState = if ($rootIsLocal) { 'NotApplicable' } else { 'Unavailable' }
+        $missingRootMessage = if ($rootIsLocal) {
+            'Requested root is not present on this host.'
+        }
+        else {
+            'Requested root is not a safe local evidence path.'
+        }
+        $script:SelectionCoverageRows.Add([PSCustomObject]@{
+            SourceId = $selectionSourceId
+            State = $missingRootState
+            Requested = $true
+            RootPath = $RootPath
+            DestinationRelativeRoot = $DestinationRelativeRoot
+            Category = $Category
+            SelectionMode = if ($UseBalancedRiskSelection) { 'BalancedRiskWithUncertaintyReserve' } else { 'DeterministicPriority' }
+            EnumeratedCandidates = 0
+            EligiblePopulation = 0
+            CriteriaMatched = 0
+            IndicatorPriorityMatches = 0
+            HighRiskPriorityMatches = 0
+            UncertaintyPriorityMatches = 0
+            SelectedForAttempt = 0
+            CollectedOrAlreadyPresent = 0
+            RejectedOrFailed = 0
+            SelectionWasBounded = $false
+            MaxFiles = $MaxFiles
+            MaxDepth = $MaxDepth
+            CutoffUtc = ''
+            EnumerationWasBounded = $false
+            ExaminedEntries = 0
+            PopulationComplete = $true
+            EnumerationSelectionMethod = 'None'
+            EnumerationSeedId = ''
+            Message = $missingRootMessage
+        })
+        [void](Register-SourceCoverage -SourceId $selectionSourceId -CollectorId $Category -State $missingRootState -Target $RootPath -Required:$boundsAffectCompleteness -Message $missingRootMessage)
         return
     }
     $effectiveCutoffUtc = $null
@@ -2699,12 +4158,6 @@ function Copy-SelectedFilesFromTree {
             ForEach-Object { $_.ToLowerInvariant() }
     )
 
-    $boundsAffectCompleteness = if ($PSBoundParameters.ContainsKey('AffectsCompleteness')) {
-        [bool]$AffectsCompleteness
-    }
-    else {
-        Test-CategoryOmissionMarksPartial $Category
-    }
     $enumerationCoverage = @{}
     $candidates = @(
         Get-BoundedFileList $RootPath $MaxDepth ([Math]::Max($MaxFiles * 10, 2000)) 5000 $effectiveCutoffUtc 100000 $boundsAffectCompleteness $Category $enumerationCoverage
@@ -2857,12 +4310,29 @@ function Copy-SelectedFilesFromTree {
                 -Context ('Path={0}; Root={1}; Category={2}; Collected={3}' -f $candidate.FullName, $RootPath, $Category, (-not [string]::IsNullOrWhiteSpace($collectedPath)))
         }
     }
+    $selectionState = if ([bool]$enumerationCoverage['EnumerationWasBounded'] -or $selectionWasBounded) {
+        'Bounded'
+    }
+    elseif ($selected -gt $collected) {
+        'Failed'
+    }
+    elseif ($matchingCandidates.Count -eq 0) {
+        'Empty'
+    }
+    else {
+        'Collected'
+    }
+    $selectionMessage = 'SelectedFromEnumeration={0}; EligiblePopulation={1}; Matched={2}; Attempted={3}; Collected={4}; PopulationComplete={5}; EnumerationSelection={6}' -f $candidates.Count, $enumerationCoverage['EligibleFiles'], $matchingCandidates.Count, $selected, $collected, $enumerationCoverage['PopulationComplete'], $enumerationCoverage['SelectionMethod']
     $script:SelectionCoverageRows.Add([PSCustomObject]@{
+        SourceId = $selectionSourceId
+        State = $selectionState
+        Requested = $true
         RootPath = $RootPath
         DestinationRelativeRoot = $DestinationRelativeRoot
         Category = $Category
         SelectionMode = if ($UseBalancedRiskSelection) { 'BalancedRiskWithUncertaintyReserve' } else { 'DeterministicPriority' }
         EnumeratedCandidates = $candidates.Count
+        EligiblePopulation = [int]$enumerationCoverage['EligibleFiles']
         CriteriaMatched = $matchingCandidates.Count
         IndicatorPriorityMatches = @($matchingCandidates | Where-Object { $_.Priority -eq 0 }).Count
         HighRiskPriorityMatches = @($matchingCandidates | Where-Object { ($_.Priority -ge 1) -and ($_.Priority -le 3) }).Count
@@ -2876,7 +4346,12 @@ function Copy-SelectedFilesFromTree {
         CutoffUtc = if ($null -ne $effectiveCutoffUtc) { $effectiveCutoffUtc.ToString('o') } else { '' }
         EnumerationWasBounded = [bool]$enumerationCoverage['EnumerationWasBounded']
         ExaminedEntries = [int]$enumerationCoverage['ExaminedEntries']
+        PopulationComplete = [bool]$enumerationCoverage['PopulationComplete']
+        EnumerationSelectionMethod = [string]$enumerationCoverage['SelectionMethod']
+        EnumerationSeedId = [string]$enumerationCoverage['SelectionSeedId']
+        Message = $selectionMessage
     })
+    [void](Register-SourceCoverage -SourceId $selectionSourceId -CollectorId $Category -State $selectionState -Target $RootPath -Required:$boundsAffectCompleteness -Discovered $matchingCandidates.Count -Attempted $selected -Collected $collected -ConsistencyMode 'LiveBestEffortEnumeration' -Message $selectionMessage)
 }
 
 function Get-UserProfiles {
@@ -2885,15 +4360,15 @@ function Get-UserProfiles {
     try {
         $cimProfiles = Get-CimInstance -ClassName Win32_UserProfile -ErrorAction Stop |
             Where-Object { -not [string]::IsNullOrWhiteSpace($_.LocalPath) }
-        foreach ($profile in $cimProfiles) {
-            $path = [Environment]::ExpandEnvironmentVariables([string]$profile.LocalPath)
+        foreach ($userProfile in $cimProfiles) {
+            $path = [Environment]::ExpandEnvironmentVariables([string]$userProfile.LocalPath)
             if ((Test-LocalEvidencePath $path) -and
                 (-not $seenPaths.ContainsKey($path.ToLowerInvariant()))) {
                 $profiles.Add([PSCustomObject]@{
-                    SID = [string]$profile.SID
+                    SID = [string]$userProfile.SID
                     LocalPath = $path
-                    Loaded = [bool]$profile.Loaded
-                    Special = [bool]$profile.Special
+                    Loaded = [bool]$userProfile.Loaded
+                    Special = [bool]$userProfile.Special
                 })
                 $seenPaths[$path.ToLowerInvariant()] = $true
             }
@@ -3239,8 +4714,23 @@ function Get-IndicatorTypeFromValue {
     if ($candidate -match '^[^\\/:*?"<>|]+\.(?i:exe|dll|sys|scr|pif|cpl|msi|msp|msix|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|url|jar|zip|rar|7z|iso|img|pdf|doc|docx|docm|xls|xlsx|xlsm|ppt|pptx|pptm|html|htm|chm|rtf|one|onepkg|svg|xps|ahk|py|pyc|dat|bin|tmp|log|json|xml|config|ini)$') {
         return 'file_name'
     }
-    if ($candidate -match '^(?i:[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\.[a-z]{2,63})$') {
-        return 'domain'
+    # IDNs must be classified before the generic file-name fallback.  The
+    # wire representation is ASCII/Punycode, but operators and Windows DNS
+    # APIs can legitimately supply the Unicode form.
+    if (($candidate.Length -le 254) -and
+        ($candidate.IndexOf('.') -ge 0) -and
+        ($candidate -notmatch '[\s\\/:*?"<>|]')) {
+        try {
+            $idn = New-Object Globalization.IdnMapping
+            $asciiDomain = $idn.GetAscii($candidate.TrimEnd('.')).ToLowerInvariant()
+            if (($asciiDomain.Length -le 253) -and
+                ($asciiDomain -match '^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])$')) {
+                return 'domain'
+            }
+        }
+        catch {
+            Write-Verbose ("Indicator IDN classification failed; file/text classification continues: {0}" -f $_.Exception.Message)
+        }
     }
     if ($candidate -match '^[^\\/:*?"<>|]+\.[A-Za-z0-9_-]{1,16}$') {
         return 'file_name'
@@ -3274,17 +4764,189 @@ function ConvertTo-NormalizedIndicatorConfidence {
     }
 }
 
+function ConvertTo-NormalizedIndicatorValue {
+    param(
+        [string]$Type,
+        [string]$Value
+    )
+
+    $normalizedType = ConvertTo-NormalizedIndicatorType $Type $Value
+    $candidate = ([string]$Value).Trim()
+    switch ($normalizedType) {
+        'sha256' {
+            return $candidate.ToLowerInvariant()
+        }
+        'ip' {
+            $parsedAddress = $null
+            if ([Net.IPAddress]::TryParse($candidate, [ref]$parsedAddress)) {
+                return $parsedAddress.ToString().ToLowerInvariant()
+            }
+            return $candidate.ToLowerInvariant()
+        }
+        'ip_port' {
+            $endpointMatch = [regex]::Match(
+                $candidate,
+                '^(?:(?<ipv4>\d{1,3}(?:\.\d{1,3}){3})|\[(?<ipv6>[A-Fa-f0-9:]+)\]):(?<port>\d{1,5})$'
+            )
+            if ($endpointMatch.Success) {
+                $addressText = if ($endpointMatch.Groups['ipv4'].Success) {
+                    $endpointMatch.Groups['ipv4'].Value
+                }
+                else {
+                    $endpointMatch.Groups['ipv6'].Value
+                }
+                $parsedAddress = $null
+                if ([Net.IPAddress]::TryParse($addressText, [ref]$parsedAddress)) {
+                    $normalizedAddress = $parsedAddress.ToString().ToLowerInvariant()
+                    if ($normalizedAddress.Contains(':')) {
+                        return ('[{0}]:{1}' -f $normalizedAddress, $endpointMatch.Groups['port'].Value)
+                    }
+                    return ('{0}:{1}' -f $normalizedAddress, $endpointMatch.Groups['port'].Value)
+                }
+            }
+            return $candidate.ToLowerInvariant()
+        }
+        'domain' {
+            $domain = $candidate.TrimEnd('.').ToLowerInvariant()
+            try {
+                $idn = New-Object Globalization.IdnMapping
+                return $idn.GetAscii($domain).ToLowerInvariant()
+            }
+            catch {
+                return $domain
+            }
+        }
+        'url' {
+            try {
+                $uri = [Uri]$candidate
+                $builder = New-Object UriBuilder($uri)
+                $builder.Scheme = $builder.Scheme.ToLowerInvariant()
+                $idn = New-Object Globalization.IdnMapping
+                $builder.Host = $idn.GetAscii($builder.Host.TrimEnd('.')).ToLowerInvariant()
+                return $builder.Uri.AbsoluteUri
+            }
+            catch {
+                return $candidate.ToLowerInvariant()
+            }
+        }
+        'file_name' {
+            return ([IO.Path]::GetFileName($candidate.Trim('"'))).ToLowerInvariant()
+        }
+        default {
+            return $candidate.ToLowerInvariant()
+        }
+    }
+}
+
+function Get-IndicatorVariantDescriptors {
+    param([Parameter(Mandatory = $true)]$IndicatorRecord)
+
+    $variants = New-Object 'System.Collections.Generic.List[object]'
+    $seenVariants = @{}
+    $addVariant = {
+        param(
+            [string]$VariantType,
+            [string]$VariantValue,
+            [string]$Rule
+        )
+        if ([string]::IsNullOrWhiteSpace($VariantValue)) {
+            return
+        }
+        $key = ('{0}|{1}' -f $VariantType.ToLowerInvariant(), $VariantValue.ToLowerInvariant())
+        if ($seenVariants.ContainsKey($key)) {
+            return
+        }
+        $seenVariants[$key] = $true
+        $variants.Add([PSCustomObject]@{
+            Type = $VariantType.ToLowerInvariant()
+            Value = $VariantValue
+            Rule = $Rule
+        })
+    }
+
+    $type = ([string]$IndicatorRecord.Type).ToLowerInvariant()
+    $rawValue = ([string]$IndicatorRecord.Value).Trim()
+    $normalizedValue = [string]$IndicatorRecord.NormalizedValue
+    & $addVariant $type $normalizedValue 'normalized_exact'
+    if ($rawValue.ToLowerInvariant() -ne $normalizedValue.ToLowerInvariant()) {
+        & $addVariant $type $rawValue.ToLowerInvariant() 'raw_exact'
+    }
+
+    if ($type -eq 'ip_port') {
+        $endpointMatch = [regex]::Match(
+            $normalizedValue,
+            '^(?:(?<ipv4>\d{1,3}(?:\.\d{1,3}){3})|\[(?<ipv6>[a-f0-9:]+)\]):(?<port>\d{1,5})$'
+        )
+        if ($endpointMatch.Success) {
+            $address = if ($endpointMatch.Groups['ipv4'].Success) {
+                $endpointMatch.Groups['ipv4'].Value
+            }
+            else {
+                $endpointMatch.Groups['ipv6'].Value
+            }
+            & $addVariant 'ip' $address 'endpoint_address'
+        }
+    }
+    elseif ($type -eq 'domain') {
+        if ($normalizedValue.StartsWith('www.', [StringComparison]::OrdinalIgnoreCase)) {
+            & $addVariant 'domain' $normalizedValue.Substring(4) 'strip_www'
+        }
+    }
+    elseif ($type -eq 'url') {
+        try {
+            $uri = [Uri]$normalizedValue
+            $normalizedHost = ConvertTo-NormalizedIndicatorValue 'domain' $uri.DnsSafeHost
+            & $addVariant 'domain' $normalizedHost 'url_host'
+            if ($normalizedHost.StartsWith('www.', [StringComparison]::OrdinalIgnoreCase)) {
+                & $addVariant 'domain' $normalizedHost.Substring(4) 'url_host_strip_www'
+            }
+        }
+        catch {
+            Write-Verbose ("URL host variant generation failed; normalized exact matching remains available: {0}" -f $_.Exception.Message)
+        }
+    }
+
+    return $variants.ToArray()
+}
+
+function Add-IndicatorMetadataVariant {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$VariantValue,
+
+        [Parameter(Mandatory = $true)]
+        $IndicatorRecord,
+
+        [string]$NormalizationRule = 'normalized_exact'
+    )
+
+    $key = $VariantValue.Trim().TrimEnd('.').ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($key)) {
+        return
+    }
+    if (-not $script:IndicatorMetadataByValue.ContainsKey($key)) {
+        $script:IndicatorMetadataByValue[$key] = New-Object 'System.Collections.Generic.List[object]'
+    }
+    $script:IndicatorMetadataByValue[$key].Add([PSCustomObject]@{
+        IndicatorId = [string]$IndicatorRecord.IndicatorId
+        Type = [string]$IndicatorRecord.Type
+        Value = [string]$IndicatorRecord.Value
+        Role = [string]$IndicatorRecord.Role
+        Confidence = [string]$IndicatorRecord.Confidence
+        NormalizationRule = $NormalizationRule
+    })
+}
+
 function Get-IndicatorMetadata {
     param([string]$IndicatorValue)
 
-    $key = ([string]$IndicatorValue).Trim().ToLowerInvariant()
+    $key = ([string]$IndicatorValue).Trim().TrimEnd('.').ToLowerInvariant()
     if ($script:IndicatorMetadataByValue.ContainsKey($key)) {
-        return $script:IndicatorMetadataByValue[$key]
+        return Get-WinIRIndicatorMetadataAggregate @(
+            $script:IndicatorMetadataByValue[$key].ToArray()
+        ) $key
     }
-    return [PSCustomObject]@{
-        Role = 'watch'
-        Confidence = 'unknown'
-    }
+    return Get-WinIRIndicatorMetadataAggregate @() $key
 }
 
 function Test-IndicatorShouldPrioritize {
@@ -3414,12 +5076,36 @@ function Initialize-CaseIndicators {
     $seen = @{}
     $uniqueIndicators = New-Object 'System.Collections.Generic.List[object]'
     foreach ($indicatorRecord in $allIndicators) {
-        $key = ('{0}|{1}' -f ([string]$indicatorRecord.Type).ToLowerInvariant(), ([string]$indicatorRecord.Value).ToLowerInvariant())
-        if ($seen.ContainsKey($key)) {
+        $value = ([string]$indicatorRecord.Value).Trim()
+        $type = ConvertTo-NormalizedIndicatorType ([string]$indicatorRecord.Type) $value
+        $normalizedValue = ConvertTo-NormalizedIndicatorValue $type $value
+        $role = ConvertTo-NormalizedIndicatorRole ([string]$indicatorRecord.Role)
+        $confidence = ConvertTo-NormalizedIndicatorConfidence ([string]$indicatorRecord.Confidence)
+        $source = [string]$indicatorRecord.Source
+        $context = [string]$indicatorRecord.Context
+        $idMaterial = ('{0}|{1}|{2}|{3}|{4}|{5}' -f $type, $normalizedValue, $role, $confidence, $source, $context)
+        $indicatorId = Get-WinIRStableId 'ioc' $idMaterial 24
+        if ($seen.ContainsKey($indicatorId)) {
             continue
         }
-        $seen[$key] = $true
-        $uniqueIndicators.Add($indicatorRecord)
+        $seen[$indicatorId] = $true
+        $normalizedRecord = [PSCustomObject]@{
+            IndicatorId = $indicatorId
+            Type = $type
+            Value = $value
+            NormalizedValue = $normalizedValue
+            Role = $role
+            Confidence = $confidence
+            Context = $context
+            Source = $source
+            MatchVariants = ''
+        }
+        $variantDescriptors = @(Get-IndicatorVariantDescriptors $normalizedRecord)
+        $normalizedRecord.MatchVariants = @(
+            $variantDescriptors |
+                ForEach-Object { '{0}:{1}({2})' -f $_.Type, $_.Value, $_.Rule }
+        ) -join ';'
+        $uniqueIndicators.Add($normalizedRecord)
     }
     $script:CaseIndicators = $uniqueIndicators.ToArray()
     $script:NetworkIndicatorKeys = @{}
@@ -3427,12 +5113,14 @@ function Initialize-CaseIndicators {
     $script:HashIndicatorKeys = @{}
     $script:FileNameIndicatorKeys = @{}
     $script:IndicatorMetadataByValue = @{}
+    $script:IndicatorRecordsById = @{}
     foreach ($indicatorRecord in $script:CaseIndicators) {
         $type = ([string]$indicatorRecord.Type).ToLowerInvariant()
-        $value = ([string]$indicatorRecord.Value).Trim().ToLowerInvariant()
-        $script:IndicatorMetadataByValue[$value] = [PSCustomObject]@{
-            Role = ConvertTo-NormalizedIndicatorRole ([string]$indicatorRecord.Role)
-            Confidence = ConvertTo-NormalizedIndicatorConfidence ([string]$indicatorRecord.Confidence)
+        $value = [string]$indicatorRecord.NormalizedValue
+        $script:IndicatorRecordsById[[string]$indicatorRecord.IndicatorId] = $indicatorRecord
+        $variantDescriptors = @(Get-IndicatorVariantDescriptors $indicatorRecord)
+        foreach ($variantDescriptor in $variantDescriptors) {
+            Add-IndicatorMetadataVariant -VariantValue ([string]$variantDescriptor.Value) -IndicatorRecord $indicatorRecord -NormalizationRule ([string]$variantDescriptor.Rule)
         }
         if ($type -eq 'ip_port') {
             $endpointMatch = [regex]::Match(
@@ -3455,38 +5143,36 @@ function Initialize-CaseIndicators {
                     else {
                         '{0}:{1}' -f $normalizedAddress, $endpointMatch.Groups['port'].Value
                     }
-                    $script:NetworkIndicatorKeys[$normalizedEndpoint] = [string]$indicatorRecord.Value
+                    $script:NetworkIndicatorKeys[$normalizedEndpoint] = $normalizedEndpoint
                 }
             }
         }
         elseif ($type -eq 'ip') {
             $parsedAddress = $null
             if ([Net.IPAddress]::TryParse($value, [ref]$parsedAddress)) {
-                $script:NetworkIndicatorKeys[$parsedAddress.ToString().ToLowerInvariant()] = [string]$indicatorRecord.Value
+                $normalizedAddress = $parsedAddress.ToString().ToLowerInvariant()
+                $script:NetworkIndicatorKeys[$normalizedAddress] = $normalizedAddress
             }
         }
         elseif ($type -eq 'domain') {
-            $script:DomainIndicatorKeys[$value.TrimEnd('.')] = [string]$indicatorRecord.Value
-            if ($value.StartsWith('www.')) {
-                $script:DomainIndicatorKeys[$value.Substring(4).TrimEnd('.')] = [string]$indicatorRecord.Value
+            foreach ($variantDescriptor in @($variantDescriptors | Where-Object { $_.Type -eq 'domain' })) {
+                $domainKey = ([string]$variantDescriptor.Value).TrimEnd('.').ToLowerInvariant()
+                $script:DomainIndicatorKeys[$domainKey] = $domainKey
             }
         }
         elseif ($type -eq 'url') {
-            try {
-                $uri = [Uri]$value
-                $script:DomainIndicatorKeys[$uri.DnsSafeHost.TrimEnd('.').ToLowerInvariant()] = [string]$indicatorRecord.Value
-            }
-            catch {
-                # Invalid URLs remain available for bounded text matching.
+            foreach ($variantDescriptor in @($variantDescriptors | Where-Object { $_.Type -eq 'domain' })) {
+                $domainKey = ([string]$variantDescriptor.Value).TrimEnd('.').ToLowerInvariant()
+                $script:DomainIndicatorKeys[$domainKey] = $domainKey
             }
         }
         elseif ($type -eq 'sha256') {
-            $script:HashIndicatorKeys[$value] = [string]$indicatorRecord.Value
+            $script:HashIndicatorKeys[$value] = $value
         }
         elseif ($type -eq 'file_name') {
             $fileNameKey = [IO.Path]::GetFileName($value)
             if (-not [string]::IsNullOrWhiteSpace($fileNameKey)) {
-                $script:FileNameIndicatorKeys[$fileNameKey.ToLowerInvariant()] = [string]$indicatorRecord.Value
+                $script:FileNameIndicatorKeys[$fileNameKey.ToLowerInvariant()] = $fileNameKey.ToLowerInvariant()
             }
         }
     }
@@ -3521,7 +5207,8 @@ function Get-NetworkIndicatorMatch {
 function Get-DomainIndicatorMatch {
     param([string]$Name)
 
-    $domainKey = ([string]$Name).Trim().TrimEnd('.').ToLowerInvariant()
+    $domainKey = ConvertTo-NormalizedIndicatorValue 'domain' ([string]$Name)
+    $domainKey = $domainKey.Trim().TrimEnd('.').ToLowerInvariant()
     if ($script:DomainIndicatorKeys.ContainsKey($domainKey)) {
         return [string]$script:DomainIndicatorKeys[$domainKey]
     }
@@ -3603,28 +5290,7 @@ function Get-FileTrustAssessment {
 function Get-FileCandidateSignalWeight {
     param([string]$Signal)
 
-    switch ($Signal) {
-        'ExplicitHashIndicator' { return 130 }
-        'ExplicitFileNameIndicator' { return 120 }
-        'IndicatorConnectedProcessExecutable' { return 110 }
-        'WmiPersistence' { return 80 }
-        'UnsignedServiceDll' { return 70 }
-        'ShellWrappedServicePayload' { return 70 }
-        'StartupOrTaskHighRiskPath' { return 55 }
-        'HighRiskWritablePath' { return 45 }
-        'LoadedByIndicatorConnectedProcess' { return 35 }
-        'RandomLikeName' { return 35 }
-        'UnsignedOrUnknown' { return 20 }
-        'NonStandardPath' { return 20 }
-        'NetworkActiveProcess' { return 10 }
-        'PersistenceReference' { return 10 }
-        'ProcessExecutable' { return 5 }
-        'LoadedModule' { return 5 }
-        'CommunicationRuntime' { return -25 }
-        'ValidThirdPartySignature' { return -10 }
-        'ValidMicrosoftSignature' { return -25 }
-        default { return 0 }
-    }
+    return Get-WinIRCandidateSignalWeight -Policy $script:CandidatePolicy -SignalId $Signal
 }
 
 function Add-UniqueCandidateValue {
@@ -3671,16 +5337,7 @@ function Get-FileCandidateTier {
         [bool]$Required
     )
 
-    if ($Required -or ($Score -ge 100)) {
-        return 'Critical'
-    }
-    if ($Score -ge 65) {
-        return 'High'
-    }
-    if ($Score -ge 25) {
-        return 'Uncertain'
-    }
-    return 'MetadataOnly'
+    return Get-WinIRCandidateTierFromPolicy -Policy $script:CandidatePolicy -Score $Score -Required $Required
 }
 
 function Add-FileCollectionCandidate {
@@ -3724,6 +5381,10 @@ function Add-FileCollectionCandidate {
             Sources = New-Object 'System.Collections.Generic.List[string]'
             Kinds = New-Object 'System.Collections.Generic.List[string]'
             Signals = New-Object 'System.Collections.Generic.List[string]'
+            PolicyId = $script:CandidatePolicy.PolicyId
+            PolicySHA256 = $script:CandidatePolicy.SHA256
+            PolicyProfile = $script:CandidatePolicy.ProfileName
+            SignalExplanation = ''
             MatchedIndicators = New-Object 'System.Collections.Generic.List[string]'
             Score = 0
             Required = $false
@@ -3802,6 +5463,7 @@ function Add-FileCollectionCandidate {
         }
     }
     $candidate.Tier = Get-FileCandidateTier ([int]$candidate.Score) ([bool]$candidate.Required)
+    $candidate.SignalExplanation = Get-WinIRCandidateSignalExplanation -Policy $script:CandidatePolicy -SignalIds $candidate.Signals.ToArray()
     return $candidate
 }
 
@@ -3881,6 +5543,7 @@ function Resolve-FileCandidateHashIndicators {
             }
         }
         $candidate.Tier = Get-FileCandidateTier ([int]$candidate.Score) ([bool]$candidate.Required)
+        $candidate.SignalExplanation = Get-WinIRCandidateSignalExplanation -Policy $script:CandidatePolicy -SignalIds $candidate.Signals.ToArray()
     }
 }
 
@@ -3918,12 +5581,14 @@ function Invoke-OneFileCandidateCollection {
         -SourcePath $Candidate.Path `
         -DestinationRelativePath (Join-Path $Candidate.DestinationRelativeRoot $destinationName) `
         -Category $Candidate.Category `
-        -Notes ('Prioritized candidate; Tier={0}; Score={1}; Pool={2}; Sources={3}; Signals={4}' -f
+        -Notes ('Prioritized candidate; Tier={0}; Score={1}; Pool={2}; Policy={3}; Sources={4}; Signals={5}; Explanation={6}' -f
             $Candidate.Tier,
             $Candidate.Score,
             $PoolName,
+            $Candidate.PolicyId,
             ($Candidate.Sources -join ' | '),
-            ($Candidate.Signals -join ' | ')) `
+            ($Candidate.Signals -join ' | '),
+            $Candidate.SignalExplanation) `
         -CategoryLimitBytes (320MB) `
         -BudgetKey $operationBudgetKey `
         -AffectsCompleteness ([bool]$Candidate.Required)
@@ -3955,6 +5620,7 @@ function Invoke-PrioritizedFileCandidateCollection {
         $script:FileCandidates.Values |
             ForEach-Object {
                 $_.Tier = Get-FileCandidateTier ([int]$_.Score) ([bool]$_.Required)
+                $_.SignalExplanation = Get-WinIRCandidateSignalExplanation -Policy $script:CandidatePolicy -SignalIds $_.Signals.ToArray()
                 $_
             } |
             Sort-Object @{ Expression = { if ($_.Required) { 0 } else { 1 } } },
@@ -3963,12 +5629,12 @@ function Invoke-PrioritizedFileCandidateCollection {
                 @{ Expression = { [string]$_.Path } }
     )
     $script:CandidateTotalCount = $allCandidates.Count
-    $candidateBudget = [Math]::Min(
-        [int64]640MB,
-        [Math]::Max([int64]64MB, [int64]($script:HardMaxTotalBytes / 10))
-    )
-    $uncertaintyReserve = [int64]($candidateBudget / 5)
-    $highConfidenceLimit = [int64]($candidateBudget - $uncertaintyReserve)
+    $candidateBudgetPlan = Get-WinIRCandidateBudgetPlan `
+        -Policy $script:CandidatePolicy `
+        -HardMaximumBytes $script:HardMaxTotalBytes
+    $candidateBudget = [int64]$candidateBudgetPlan.CandidateBudgetBytes
+    $uncertaintyReserve = [int64]$candidateBudgetPlan.UncertaintyReserveBytes
+    $highConfidenceLimit = [int64]$candidateBudgetPlan.HighConfidenceBytes
     $selectedBytes = [int64]0
     $uncertaintySelectedBytes = [int64]0
     $deferredHigh = New-Object 'System.Collections.Generic.List[object]'
@@ -4061,6 +5727,10 @@ function Invoke-PrioritizedFileCandidateCollection {
             Sources = ($candidate.Sources -join ' | ')
             Kinds = ($candidate.Kinds -join ' | ')
             Signals = ($candidate.Signals -join ' | ')
+            SignalExplanation = $candidate.SignalExplanation
+            PolicyId = $candidate.PolicyId
+            PolicySHA256 = $candidate.PolicySHA256
+            PolicyProfile = $candidate.PolicyProfile
             MatchedIndicators = ($candidate.MatchedIndicators -join ' | ')
             Score = $candidate.Score
             Tier = $candidate.Tier
@@ -4179,6 +5849,50 @@ function Test-EventLogQueryHasEvents {
     }
 }
 
+function Register-EventQueryCoverage {
+    param(
+        [string]$QueryId,
+        [string]$Channel,
+        [string]$OutputName,
+        [string]$XPath = '',
+        [bool]$Required = $false,
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Collected', 'Empty', 'Unavailable', 'Bounded', 'Failed', 'NotApplicable', 'NotRequested')]
+        [string]$State,
+        [string]$Status = '',
+        [Nullable[int]]$ExitCode = $null,
+        [long]$Bytes = 0,
+        [string]$Message = ''
+    )
+
+    if ([string]::IsNullOrWhiteSpace($QueryId)) {
+        $QueryId = 'derived.' + (Get-WinIRStableId 'query' ("$Channel|$OutputName|$XPath") 24).Substring(6)
+    }
+    $script:EventQuerySequence++
+    $xpathHash = if ([string]::IsNullOrWhiteSpace($XPath)) { '' } else { Get-WinIRCheckpointSha256 $XPath }
+    $row = [PSCustomObject]@{
+        SchemaVersion = '1.0.0'
+        Sequence = $script:EventQuerySequence
+        ProfileId = $script:EventProfile.ProfileId
+        ProfileName = $script:EventProfile.ProfileName
+        ProfileSHA256 = $script:EventProfile.SHA256
+        QueryId = $QueryId
+        Channel = $Channel
+        OutputName = $OutputName
+        XPathSHA256 = $xpathHash
+        Required = $Required
+        State = $State
+        Status = $Status
+        ExitCode = $ExitCode
+        Bytes = $Bytes
+        Message = $Message
+        ObservedUtc = [DateTime]::UtcNow.ToString('o')
+    }
+    $script:EventQueryRows.Add($row)
+    [void](Register-SourceCoverage -SourceId (Get-WinIRStableId 'source' ("event-query|$QueryId|$OutputName") 24) -CollectorId 'eventlogs.highvalue' -State $State -Target ("$Channel::$QueryId") -Required:$Required -Discovered $(if ($State -in @('Collected', 'Empty', 'Bounded', 'Failed')) { 1 } else { 0 }) -Attempted $(if ($State -in @('Collected', 'Empty', 'Bounded', 'Failed')) { 1 } else { 0 }) -Collected $(if ($State -eq 'Collected') { 1 } else { 0 }) -Bytes $Bytes -ConsistencyMode 'EventQueryProfile/1.0.0' -Message $Message)
+    return $row
+}
+
 function Export-EventLogChannel {
     param(
         [Parameter(Mandatory = $true)]
@@ -4189,26 +5903,34 @@ function Export-EventLogChannel {
 
         [string]$XPath,
 
-        [int]$TimeoutSeconds = 240
+        [int]$TimeoutSeconds = 240,
+
+        [string]$QueryId = '',
+
+        [bool]$Required = $false
     )
 
     if (-not [string]::IsNullOrWhiteSpace($XPath)) {
         $queryHasEvents = Test-EventLogQueryHasEvents $Channel $XPath
         if ($null -eq $queryHasEvents) {
-            return [PSCustomObject]@{
+            $queryErrorResult = [PSCustomObject]@{
                 Success = $false
                 Status = 'QueryError'
                 ExitCode = 15001
                 StdErr = 'Event-log query preflight failed; native export was not attempted'
             }
+            [void](Register-EventQueryCoverage $QueryId $Channel $OutputName $XPath $Required 'Failed' $queryErrorResult.Status $queryErrorResult.ExitCode 0 $queryErrorResult.StdErr)
+            return $queryErrorResult
         }
         if (($null -ne $queryHasEvents) -and (-not $queryHasEvents)) {
-            return [PSCustomObject]@{
+            $emptyResult = [PSCustomObject]@{
                 Success = $false
                 Status = 'EmptyOrMissing'
                 ExitCode = 0
                 StdErr = ''
             }
+            [void](Register-EventQueryCoverage $QueryId $Channel $OutputName $XPath $Required 'Empty' $emptyResult.Status $emptyResult.ExitCode 0 'The query was valid and returned no events.')
+            return $emptyResult
         }
     }
 
@@ -4217,7 +5939,22 @@ function Export-EventLogChannel {
     if (-not [string]::IsNullOrWhiteSpace($XPath)) {
         $arguments += "/q:$XPath"
     }
-    return (Invoke-NativeFileExport $script:WevtutilExe $arguments $destination 'EventLogs' $TimeoutSeconds ("Channel=$Channel") (500MB))
+    $result = Invoke-NativeFileExport $script:WevtutilExe $arguments $destination 'EventLogs' $TimeoutSeconds ("Channel=$Channel") (500MB)
+    $bytes = if (Test-Path -LiteralPath $destination -PathType Leaf) { [int64](Get-Item -LiteralPath $destination -Force).Length } else { [int64]0 }
+    $state = if ($result.Success) {
+        'Collected'
+    }
+    elseif ($result.Status -eq 'EmptyOrMissing') {
+        'Empty'
+    }
+    elseif ($result.Status -in @('Budget', 'Timeout', 'Deadline', 'Oversize', 'CaptureLimit')) {
+        'Bounded'
+    }
+    else {
+        'Failed'
+    }
+    [void](Register-EventQueryCoverage $QueryId $Channel $OutputName $XPath $Required $state ([string]$result.Status) $result.ExitCode $bytes ([string]$result.StdErr))
+    return $result
 }
 
 function Split-EventIdGroups {
@@ -4283,7 +6020,9 @@ function Export-EventLogInterval {
         [string]$EventCondition = '',
         [hashtable]$AttemptState,
         [int]$MaxAttempts = 200,
-        [int]$MinimumWindowMinutes = 60
+        [int]$MinimumWindowMinutes = 60,
+        [string]$QueryId = '',
+        [bool]$Required = $false
     )
 
     if (Test-CollectionDeadline) {
@@ -4313,7 +6052,8 @@ function Export-EventLogInterval {
         $script:EventExportSequence,
         $startBoundary.ToString('yyyyMMddTHHmmssZ'),
         $endBoundary.ToString('yyyyMMddTHHmmssZ')
-    $exportResult = Export-EventLogChannel $Channel $outputName $query 300
+    $intervalQueryId = if ([string]::IsNullOrWhiteSpace($QueryId)) { '' } else { '{0}.window.{1:D4}' -f $QueryId, $script:EventExportSequence }
+    $exportResult = Export-EventLogChannel $Channel $outputName $query 300 $intervalQueryId $Required
     if ($exportResult.Success) {
         return 'Collected'
     }
@@ -4333,12 +6073,12 @@ function Export-EventLogInterval {
         $midpoint = $startBoundary.AddTicks([int64](($endBoundary.Ticks - $startBoundary.Ticks) / 2))
         # Preserve the evidence closest to the alert first. If collection stops
         # in the newer half, explicitly account for the older unattempted half.
-        $rightStatus = Export-EventLogInterval $Channel $OutputPrefix $midpoint $endBoundary $EventCondition $AttemptState $MaxAttempts $MinimumWindowMinutes
+        $rightStatus = Export-EventLogInterval $Channel $OutputPrefix $midpoint $endBoundary $EventCondition $AttemptState $MaxAttempts $MinimumWindowMinutes $QueryId $Required
         if ($rightStatus -in @('Budget', 'Timeout', 'Limit')) {
             Write-SkippedArtifact 'EventLogs' $Channel 0 ("Collection stopped before older sibling; missing {0:o} to {1:o}; StopStatus={2}" -f $startBoundary, $midpoint, $rightStatus) -MarksPartial
             return $rightStatus
         }
-        return (Export-EventLogInterval $Channel $OutputPrefix $startBoundary $midpoint $EventCondition $AttemptState $MaxAttempts $MinimumWindowMinutes)
+        return (Export-EventLogInterval $Channel $OutputPrefix $startBoundary $midpoint $EventCondition $AttemptState $MaxAttempts $MinimumWindowMinutes $QueryId $Required)
     }
     if ($exportResult.Status -eq 'EmptyOrMissing') {
         return 'Empty'
@@ -4371,7 +6111,11 @@ function Export-EventLogWindows {
 
         [string]$EventCondition = '',
 
-        [int]$MaxWindows = 200
+        [int]$MaxWindows = 200,
+
+        [string]$QueryId = '',
+
+        [bool]$Required = $false
     )
 
     $channelExists = Test-EventLogChannelExists $Channel
@@ -4409,7 +6153,7 @@ function Export-EventLogWindows {
         if ($windowStart -lt $startBoundary) {
             $windowStart = $startBoundary
         }
-        $status = Export-EventLogInterval $Channel $OutputPrefix $windowStart $cursor $EventCondition $attemptState $MaxWindows 60
+        $status = Export-EventLogInterval $Channel $OutputPrefix $windowStart $cursor $EventCondition $attemptState $MaxWindows 60 $QueryId $Required
         if ($status -in @('Budget', 'Timeout', 'Limit', 'QueryError')) {
             if ($windowStart -gt $startBoundary) {
                 Write-SkippedArtifact 'EventLogs' $Channel 0 ("Collection stopped; missing older remainder {0:o} to {1:o}; StopStatus={2}" -f $startBoundary, $windowStart, $status) -MarksPartial
@@ -4442,7 +6186,11 @@ function Export-EventLogIdGroups {
         [DateTime]$EndUtc,
 
         [ValidateRange(1, 30)]
-        [int]$WindowDays = 7
+        [int]$WindowDays = 7,
+
+        [string]$QueryId = '',
+
+        [bool]$Required = $false
     )
 
     $groupIndex = 0
@@ -4453,7 +6201,8 @@ function Export-EventLogIdGroups {
         $condition = ConvertTo-EventIdCondition @($eventIdGroup)
         $query = "*[System[($condition and TimeCreated[timediff(@SystemTime) <= $LookbackMilliseconds])]]"
         $outputName = '{0}_{1:D2}.evtx' -f $OutputPrefix, $groupIndex
-        $result = Export-EventLogChannel $Channel $outputName $query 300
+        $groupQueryId = if ([string]::IsNullOrWhiteSpace($QueryId)) { '' } else { '{0}.group.{1:D2}' -f $QueryId, $groupIndex }
+        $result = Export-EventLogChannel $Channel $outputName $query 300 $groupQueryId $Required
         $results.Add([PSCustomObject]@{
             Group = $groupIndex
             EventIds = (@($eventIdGroup) -join ',')
@@ -4462,7 +6211,7 @@ function Export-EventLogIdGroups {
         })
         if ((-not $result.Success) -and ($result.Status -in @('Oversize', 'Timeout'))) {
             $windowPrefix = '{0}_{1:D2}_window' -f $OutputPrefix, $groupIndex
-            [void](Export-EventLogWindows $Channel $windowPrefix $StartUtc $EndUtc $WindowDays $condition 200)
+            [void](Export-EventLogWindows $Channel $windowPrefix $StartUtc $EndUtc $WindowDays $condition 200 $groupQueryId $Required)
         }
         elseif ((-not $result.Success) -and ($result.Status -eq 'QueryError')) {
             Write-SkippedArtifact 'EventLogs' $Channel 0 ("Event-ID group query failed validation; Group={0}; EventIds={1}" -f $groupIndex, (@($eventIdGroup) -join ',')) -MarksPartial
@@ -4531,11 +6280,48 @@ function Invoke-CollectionStage {
     )
 
     $stageStartUtc = [DateTime]::UtcNow
+    if (-not $script:CollectorContractsByStage.ContainsKey($Name)) {
+        throw "Collection stage lacks a versioned collector contract: $Name"
+    }
+    $collectorContract = $script:CollectorContractsByStage[$Name]
+    $collectorPlan = if ($script:CollectorPlansByStage.ContainsKey($Name)) {
+        $script:CollectorPlansByStage[$Name]
+    }
+    else {
+        [PSCustomObject]@{ PlanState = 'Bootstrap'; Requested = $true }
+    }
+    $stageSourceId = Get-WinIRStableId 'source' ('stage|{0}' -f $Name) 24
+    if ($script:CompletedStageNames.ContainsKey($Name)) {
+        Write-Log "Resume checkpoint: stage already committed and will not be rerun: $Name"
+        return
+    }
+    if (($null -ne $collectorPlan.PSObject.Properties['Requested']) -and (-not [bool]$collectorPlan.Requested)) {
+        Write-Log "Skipping stage '$Name' because its versioned collector plan is NotRequested."
+        $script:StageResults.Add([PSCustomObject]@{
+            Stage = $Name
+            CollectorId = $collectorContract.CollectorId
+            ContractVersion = $collectorContract.SchemaVersion
+            PlanState = $collectorPlan.PlanState
+            Status = 'NotRequested'
+            AffectsCompleteness = $AffectsCompleteness
+            StartUtc = $stageStartUtc.ToString('o')
+            EndUtc = [DateTime]::UtcNow.ToString('o')
+            Message = "RequestKey=$($collectorContract.RequestKey) was not selected by profile or operator input."
+        })
+        [void](Register-SourceCoverage -SourceId $stageSourceId -CollectorId ([string]$collectorContract.CollectorId) -State 'NotRequested' -Target $Name -Required:$false -Attempted 0 -ConsistencyMode 'CollectorContract/1.0.0' -Message "RequestKey=$($collectorContract.RequestKey) was not selected.")
+        $script:CompletedStageNames[$Name] = $true
+        Save-CollectionCheckpoint -Status 'InProgress'
+        return
+    }
     if (Test-CollectionDeadline) {
         Write-Log "Skipping stage '$Name' because the overall runtime budget was reached." 'WARN'
         Write-SkippedArtifact $Name '[stage]' 0 'Overall runtime budget reached' -MarksPartial:$AffectsCompleteness
+        [void](Register-SourceCoverage -SourceId $stageSourceId -CollectorId ([string]$collectorContract.CollectorId) -State 'Bounded' -Target $Name -Required:$AffectsCompleteness -Attempted 0 -ConsistencyMode 'CollectorContract/1.0.0' -Message 'Overall runtime budget reached before stage execution')
         $script:StageResults.Add([PSCustomObject]@{
             Stage = $Name
+            CollectorId = $collectorContract.CollectorId
+            ContractVersion = $collectorContract.SchemaVersion
+            PlanState = $collectorPlan.PlanState
             Status = 'Deadline'
             AffectsCompleteness = $AffectsCompleteness
             StartUtc = $stageStartUtc.ToString('o')
@@ -4544,6 +6330,7 @@ function Invoke-CollectionStage {
         })
         return
     }
+    Save-CollectionCheckpoint -Status 'InProgress' -CurrentStage $Name
     Write-Log "Stage started: $Name"
     $previousStageCompleteness = $script:CurrentStageAffectsCompleteness
     $script:CurrentStageAffectsCompleteness = $AffectsCompleteness
@@ -4570,13 +6357,21 @@ function Invoke-CollectionStage {
     finally {
         $script:StageResults.Add([PSCustomObject]@{
             Stage = $Name
+            CollectorId = $collectorContract.CollectorId
+            ContractVersion = $collectorContract.SchemaVersion
+            PlanState = $collectorPlan.PlanState
             Status = $stageStatus
             AffectsCompleteness = $AffectsCompleteness
             StartUtc = $stageStartUtc.ToString('o')
             EndUtc = [DateTime]::UtcNow.ToString('o')
             Message = $stageMessage
         })
+        $stageCoverageState = if ($stageStatus -eq 'Success') { 'Collected' } else { 'Failed' }
+        $stageCoverageCollected = if ($stageStatus -eq 'Success') { 1 } else { 0 }
+        [void](Register-SourceCoverage -SourceId $stageSourceId -CollectorId ([string]$collectorContract.CollectorId) -State $stageCoverageState -Target $Name -Required:$AffectsCompleteness -Discovered 1 -Attempted 1 -Collected $stageCoverageCollected -ConsistencyMode 'CollectorContract/1.0.0' -Message $stageMessage)
         $script:CurrentStageAffectsCompleteness = $previousStageCompleteness
+        $script:CompletedStageNames[$Name] = $true
+        Save-CollectionCheckpoint -Status 'InProgress'
     }
 }
 
@@ -4595,8 +6390,10 @@ function Invoke-IsolatedCollectionOperation {
     )
 
     $operationStartUtc = [DateTime]::UtcNow
+    $operationSourceId = Get-WinIRStableId 'source' ('operation|{0}|{1}' -f $Name, $Target) 24
     if (Test-CollectionDeadline) {
         Write-SkippedArtifact $Name $Target 0 'Overall runtime budget reached before isolated operation' -MarksPartial:$AffectsCompleteness
+        [void](Register-SourceCoverage -SourceId $operationSourceId -CollectorId $Name -State 'Bounded' -Target $Target -Required:$AffectsCompleteness -Attempted 0 -ConsistencyMode 'IsolatedOperation' -Message 'Overall runtime budget reached before isolated operation')
         $deadlineResult = [PSCustomObject]@{
             Success = $false
             Status = 'Deadline'
@@ -4625,6 +6422,7 @@ function Invoke-IsolatedCollectionOperation {
             Message = ''
         }
         $script:OperationResults.Add($successResult)
+        [void](Register-SourceCoverage -SourceId $operationSourceId -CollectorId $Name -State 'Collected' -Target $Target -Required:$AffectsCompleteness -Discovered 1 -Attempted 1 -Collected 1 -ConsistencyMode 'IsolatedOperation')
         return $successResult
     }
     catch {
@@ -4643,6 +6441,7 @@ function Invoke-IsolatedCollectionOperation {
             Message = $_.Exception.Message
         }
         $script:OperationResults.Add($failureResult)
+        [void](Register-SourceCoverage -SourceId $operationSourceId -CollectorId $Name -State 'Failed' -Target $Target -Required:$AffectsCompleteness -Discovered 1 -Attempted 1 -Collected 0 -ConsistencyMode 'IsolatedOperation' -ErrorIds ([string]$_.FullyQualifiedErrorId) -Message $_.Exception.Message)
         return $failureResult
     }
 }
@@ -4855,21 +6654,21 @@ function Invoke-RecentDeliveryEvidenceCollection {
         '.svg', '.xps', '.appref-ms', '.settingcontent-ms'
     )
     $userProfiles = @(Get-UserProfiles)
-    foreach ($profile in $userProfiles) {
-        if ($profile.Special) {
+    foreach ($userProfile in $userProfiles) {
+        if ($userProfile.Special) {
             continue
         }
-        $profileLabel = if (-not [string]::IsNullOrWhiteSpace($profile.SID)) {
-            Get-SafeFileName $profile.SID
+        $profileLabel = if (-not [string]::IsNullOrWhiteSpace($userProfile.SID)) {
+            Get-SafeFileName $userProfile.SID
         }
         else {
-            Get-SafeFileName (Split-Path -Leaf $profile.LocalPath)
+            Get-SafeFileName (Split-Path -Leaf $userProfile.LocalPath)
         }
         $roots = @(
-            [PSCustomObject]@{ Name = 'Downloads'; Path = (Join-Path $profile.LocalPath 'Downloads'); Depth = 6; Max = 1500 },
-            [PSCustomObject]@{ Name = 'Desktop'; Path = (Join-Path $profile.LocalPath 'Desktop'); Depth = 5; Max = 1000 },
-            [PSCustomObject]@{ Name = 'Documents'; Path = (Join-Path $profile.LocalPath 'Documents'); Depth = 3; Max = 1500 },
-            [PSCustomObject]@{ Name = 'UserTemp'; Path = (Join-Path $profile.LocalPath 'AppData\Local\Temp'); Depth = 7; Max = 1500 }
+            [PSCustomObject]@{ Name = 'Downloads'; Path = (Join-Path $userProfile.LocalPath 'Downloads'); Depth = 6; Max = 1500 },
+            [PSCustomObject]@{ Name = 'Desktop'; Path = (Join-Path $userProfile.LocalPath 'Desktop'); Depth = 5; Max = 1000 },
+            [PSCustomObject]@{ Name = 'Documents'; Path = (Join-Path $userProfile.LocalPath 'Documents'); Depth = 3; Max = 1500 },
+            [PSCustomObject]@{ Name = 'UserTemp'; Path = (Join-Path $userProfile.LocalPath 'AppData\Local\Temp'); Depth = 7; Max = 1500 }
         )
         foreach ($root in $roots) {
             $rootAffectsCompleteness = ($root.Name -in @('Downloads', 'UserTemp'))
@@ -5049,104 +6848,326 @@ function Get-StagingArtifactCount {
     }
 }
 
-function Get-CollectionObjectiveRows {
-    $securityCoreExpectedCount = @($script:SecurityCoreExportResults).Count
-    $securityCoreCoveredCount = @(
-        $script:SecurityCoreExportResults |
+function Get-CompositeCoverageState {
+    param([object[]]$Rows = @())
+
+    $sourceRows = @($Rows)
+    if ($sourceRows.Count -eq 0) {
+        return 'Failed'
+    }
+    $states = @($sourceRows | ForEach-Object { [string]$_.State })
+    if ($states -contains 'Bounded') {
+        return 'Bounded'
+    }
+    if (($states -contains 'Failed') -or ($states -contains 'Unavailable')) {
+        return 'Failed'
+    }
+    if (@($states | Where-Object { $_ -eq 'NotApplicable' }).Count -eq $states.Count) {
+        return 'NotApplicable'
+    }
+    if ($states -contains 'Collected') {
+        return 'Collected'
+    }
+    if ($states -contains 'Empty') {
+        return 'Empty'
+    }
+    if (@($states | Where-Object { $_ -eq 'NotRequested' }).Count -eq $states.Count) {
+        return 'NotRequested'
+    }
+    return 'Failed'
+}
+
+function Get-CoverageMetricTotal {
+    param(
+        [AllowEmptyCollection()][object[]]$Rows = @(),
+        [Parameter(Mandatory = $true)][string]$PropertyName
+    )
+
+    $total = [int64]0
+    foreach ($row in @($Rows)) {
+        if ($null -ne $row.PSObject.Properties[$PropertyName]) {
+            $total += [int64]$row.PSObject.Properties[$PropertyName].Value
+        }
+    }
+    return $total
+}
+
+function Update-CoreObjectiveSourceCoverage {
+    [void](Set-ArtifactSetCoverage 'volatile.initial.processes' 'VolatileCore' @(
+        '01_Volatile\initial_processes.csv'
+    ) 'All' $true 'Initial live process identity and parentage may be unavailable')
+    [void](Set-ArtifactSetCoverage 'volatile.initial.network' 'VolatileCore' @(
+        '01_Volatile\initial_tcp_connections.csv',
+        '01_Volatile\netstat_ano.txt'
+    ) 'Any' $true 'Initial network endpoints may be unavailable')
+    [void](Set-ArtifactSetCoverage 'volatile.initial.sessions' 'VolatileCore' @(
+        '01_Volatile\logon_sessions_cim.csv',
+        '01_Volatile\logged_on_user_associations_cim.csv',
+        '01_Volatile\session_process_associations_cim.csv'
+    ) 'All' $true 'Current account, logon-session, and process associations may be unavailable')
+
+    [void](Set-ArtifactSetCoverage 'persistence.services' 'Persistence' @(
+        '05_Persistence\services.csv'
+    ) 'All' $true 'Service and driver persistence may be unavailable')
+    [void](Set-ArtifactSetCoverage 'persistence.tasks' 'Persistence' @(
+        '05_Persistence\scheduled_tasks.csv',
+        '05_Persistence\scheduled_tasks_verbose.csv.txt'
+    ) 'Any' $true 'Scheduled-task persistence may be unavailable')
+    [void](Set-ArtifactSetCoverage 'persistence.wmi' 'Persistence' @(
+        '05_Persistence\wmi_event_filters.xml',
+        '05_Persistence\wmi_command_consumers.xml',
+        '05_Persistence\wmi_script_consumers.xml',
+        '05_Persistence\wmi_bindings.xml'
+    ) 'All' $true 'Permanent WMI persistence relationships may be unavailable')
+    [void](Set-ArtifactSetCoverage 'persistence.startup' 'Persistence' @(
+        '05_Persistence\startup_commands.csv'
+    ) 'All' $true 'Startup-command persistence may be unavailable')
+
+    $securityRows = @($script:SecurityCoreExportResults)
+    $securityCoveredCount = @(
+        $securityRows |
             Where-Object { $_.Success -or ($_.Status -eq 'EmptyOrMissing') }
     ).Count
-    $browserHistoryCount = Get-StagingArtifactCount '09_Browsers' 'History*' -Recurse
-    $recentCoverageCount = @(
-        $script:SelectionCoverageRows |
-            Where-Object { $_.Category -eq 'RecentFiles' }
+    $securityBoundedCount = @(
+        $securityRows |
+            Where-Object { $_.Status -in @('Budget', 'Timeout', 'Deadline', 'Oversize', 'CaptureLimit') }
     ).Count
-    $defenderEvidenceCount = Get-StagingArtifactCount '12_Defender' '*' -Recurse
-    $defenderCmdletCoverageCount = @($script:DefenderCmdletCoverageRows).Count
-    $sensitiveMessagingRows = @(
-        $script:SelectionCoverageRows |
-            Where-Object { $_.Category -eq 'CommunicationsSensitive' }
+    $securityState = if ($securityRows.Count -eq 0) {
+        'Failed'
+    }
+    elseif ($securityBoundedCount -gt 0) {
+        'Bounded'
+    }
+    elseif ($securityCoveredCount -eq $securityRows.Count) {
+        'Collected'
+    }
+    else {
+        'Failed'
+    }
+    [void](Register-SourceCoverage -SourceId 'events.security.core' -CollectorId 'EventLogs' -State $securityState -Target 'Security_core_recent groups' -Required:$true -Discovered $securityRows.Count -Attempted $securityRows.Count -Collected $securityCoveredCount -ConsistencyMode 'ExportedEventLogIntervals' -AnalyticalImpact 'Core execution, persistence, and account-change events may be unavailable')
+
+    [void](Set-ArtifactSetCoverage 'registry.system' 'Registry' @(
+        '07_Registry\SYSTEM.hiv'
+    ) 'All' $true 'Offline services, drivers, and system execution history may be unavailable')
+    [void](Set-ArtifactSetCoverage 'registry.software' 'Registry' @(
+        '07_Registry\SOFTWARE.hiv'
+    ) 'All' $true 'Offline software, policy, task, and persistence validation may be unavailable')
+
+    $browserRows = @(
+        foreach ($sourceId in $script:BrowserHistorySourceIds) {
+            if ($script:SourceCoverageById.ContainsKey($sourceId)) {
+                $script:SourceCoverageById[$sourceId]
+            }
+        }
     )
-    $sensitiveMessagingBoundedCount = @(
-        $sensitiveMessagingRows |
-            Where-Object { $_.EnumerationWasBounded }
-    ).Count
+    $browserState = if ($browserRows.Count -eq 0) {
+        'NotApplicable'
+    }
+    else {
+        Get-CompositeCoverageState $browserRows
+    }
+    [void](Register-SourceCoverage -SourceId 'browser.delivery' -CollectorId 'Browsers' -State $browserState -Target 'Installed browser history databases' -Required:$true -Discovered $browserRows.Count -Attempted $browserRows.Count -Collected (@($browserRows | Where-Object { $_.State -in @('Collected', 'Empty') }).Count) -ConsistencyMode 'LiveBestEffortDatabaseSets' -AnalyticalImpact 'Download URL, referrer, timing, and browser-driven execution context may be unavailable')
+
+    $recentRows = @(
+        Get-SourceCoverageRows |
+            Where-Object { $_.CollectorId -eq 'RecentFiles' }
+    )
+    $recentState = Get-CompositeCoverageState $recentRows
+    [void](Register-SourceCoverage -SourceId 'recent.delivery' -CollectorId 'RecentFiles' -State $recentState -Target 'Requested recent-delivery roots' -Required:$true -Discovered (Get-CoverageMetricTotal $recentRows 'Discovered') -Attempted (Get-CoverageMetricTotal $recentRows 'Attempted') -Collected (Get-CoverageMetricTotal $recentRows 'Collected') -ConsistencyMode 'BoundedLiveEnumeration' -AnalyticalImpact 'Original delivery files and nearby content may be unavailable')
+
+    $defenderRows = @($script:DefenderCmdletCoverageRows.ToArray())
+    $defenderCollectedCount = @($defenderRows | Where-Object { $_.Status -eq 'Collected' }).Count
+    $defenderFailedCount = @($defenderRows | Where-Object { $_.Status -eq 'Failed' }).Count
+    $defenderUnavailableCount = @($defenderRows | Where-Object { $_.Status -eq 'Unavailable' }).Count
+    $defenderCmdletState = if ($defenderRows.Count -eq 0) {
+        'Failed'
+    }
+    elseif ($defenderFailedCount -gt 0) {
+        'Failed'
+    }
+    elseif ($defenderUnavailableCount -eq $defenderRows.Count) {
+        'NotApplicable'
+    }
+    else {
+        'Collected'
+    }
+    [void](Register-SourceCoverage -SourceId 'defender.cmdlets' -CollectorId 'Defender' -State $defenderCmdletState -Target 'Defender PowerShell cmdlets' -Required:$true -Discovered $defenderRows.Count -Attempted $defenderRows.Count -Collected $defenderCollectedCount -ConsistencyMode 'LiveApiSnapshot' -AnalyticalImpact 'Defender status, exclusions, and detection state may be unavailable')
+
+    $securityProductOperation = @(
+        $script:OperationResults |
+            Where-Object {
+                ($_.Name -eq 'Defender') -and
+                ($_.Target -eq 'SecurityCenter2 AntiVirusProduct')
+            } |
+            Select-Object -Last 1
+    )
+    $securityProductOperationSucceeded = (($securityProductOperation.Count -gt 0) -and $securityProductOperation[0].Success)
+    $securityProductState = if ($securityProductOperationSucceeded) {
+        if ($script:SecurityProductCount -gt 0) { 'Collected' } else { 'Empty' }
+    }
+    else {
+        'Failed'
+    }
+    $securityProductCollected = if ($securityProductOperationSucceeded) { $script:SecurityProductCount } else { 0 }
+    [void](Register-SourceCoverage -SourceId 'endpoint.security-products' -CollectorId 'Defender' -State $securityProductState -Target 'SecurityCenter2 AntiVirusProduct' -Required:$true -Discovered $securityProductCollected -Attempted 1 -Collected $securityProductCollected -ConsistencyMode 'LiveCimSnapshot' -AnalyticalImpact 'Installed endpoint protection products may be unknown')
+
+    [void](Set-ArtifactSetCoverage 'volatile.final.processes' 'VolatileCore' @(
+        '01_Volatile\final_processes.csv'
+    ) 'All' $true 'Final process comparison may be unavailable')
+    [void](Set-ArtifactSetCoverage 'volatile.final.network' 'VolatileCore' @(
+        '01_Volatile\final_tcp_connections.csv',
+        '01_Volatile\final_netstat_ano.txt'
+    ) 'Any' $true 'Final network comparison may be unavailable')
+
+    foreach ($communicationCategory in @('Communications', 'CommunicationsSensitive')) {
+        $communicationRows = @(
+            Get-SourceCoverageRows |
+                Where-Object { $_.CollectorId -eq $communicationCategory }
+        )
+        $requested = if ($communicationCategory -eq 'CommunicationsSensitive') {
+            [bool]$IncludeSensitiveMessagingData
+        }
+        else {
+            [bool]$script:CollectMessagingArtifacts
+        }
+        $state = if (-not $requested) {
+            'NotRequested'
+        }
+        elseif ($communicationRows.Count -eq 0) {
+            'Failed'
+        }
+        else {
+            Get-CompositeCoverageState $communicationRows
+        }
+        $sourceId = if ($communicationCategory -eq 'CommunicationsSensitive') {
+            'communications.sensitive'
+        }
+        else {
+            'communications.metadata'
+        }
+        [void](Register-SourceCoverage -SourceId $sourceId -CollectorId $communicationCategory -State $state -Target 'Requested messaging application roots' -Requested:$requested -Required:$false -Discovered (Get-CoverageMetricTotal $communicationRows 'Discovered') -Attempted (Get-CoverageMetricTotal $communicationRows 'Attempted') -Collected (Get-CoverageMetricTotal $communicationRows 'Collected') -ConsistencyMode 'LiveBestEffortDatabaseSets' -AnalyticalImpact 'The explicitly requested messaging evidence layer may be incomplete')
+    }
+}
+
+function Get-CollectionObjectiveRows {
+    Update-CoreObjectiveSourceCoverage
+    $coverageRows = @(Get-SourceCoverageRows)
+    $browserCoverage = @($coverageRows | Where-Object { $_.SourceId -eq 'browser.delivery' } | Select-Object -Last 1)
+    $browserStatus = if (($browserCoverage.Count -gt 0) -and ($browserCoverage[0].State -eq 'NotApplicable')) {
+        'NotApplicable'
+    }
+    else {
+        Get-WinIRObjectiveStatus $coverageRows @('browser.delivery')
+    }
+    $communicationsCoverage = @($coverageRows | Where-Object { $_.SourceId -eq 'communications.metadata' } | Select-Object -Last 1)
+    $communicationsStatus = if (-not $script:CollectMessagingArtifacts) {
+        'NotRequested'
+    }
+    elseif (($communicationsCoverage.Count -gt 0) -and ($communicationsCoverage[0].State -eq 'NotApplicable')) {
+        'NotApplicable'
+    }
+    else {
+        Get-WinIRObjectiveStatus $coverageRows @('communications.metadata')
+    }
+    $sensitiveCoverage = @($coverageRows | Where-Object { $_.SourceId -eq 'communications.sensitive' } | Select-Object -Last 1)
+    $sensitiveStatus = if (-not $IncludeSensitiveMessagingData) {
+        'NotRequested'
+    }
+    elseif (($sensitiveCoverage.Count -gt 0) -and ($sensitiveCoverage[0].State -eq 'NotApplicable')) {
+        'NotApplicable'
+    }
+    else {
+        Get-WinIRObjectiveStatus $coverageRows @('communications.sensitive')
+    }
 
     return @(
         [PSCustomObject]@{
             Objective = 'Initial process state'
             Priority = 'P0'
-            Status = if (Test-Path -LiteralPath (Join-Path $script:StagingRoot '01_Volatile\initial_processes.csv')) { 'Success' } else { 'Missing' }
-            Evidence = '01_Volatile\initial_processes.csv'
+            Status = Get-WinIRObjectiveStatus $coverageRows @('volatile.initial.processes')
+            Evidence = 'coverage: volatile.initial.processes'
             AnalyticalImpactIfMissing = 'Cannot reliably identify live processes, parents, sessions, or executable paths at acquisition start'
         },
         [PSCustomObject]@{
             Objective = 'Initial network state'
             Priority = 'P0'
-            Status = if ((Test-Path -LiteralPath (Join-Path $script:StagingRoot '01_Volatile\initial_tcp_connections.csv')) -or (Test-Path -LiteralPath (Join-Path $script:StagingRoot '01_Volatile\netstat_ano.txt'))) { 'Success' } else { 'Missing' }
-            Evidence = 'initial_tcp_connections.csv; netstat_ano.txt'
+            Status = Get-WinIRObjectiveStatus $coverageRows @('volatile.initial.network')
+            Evidence = 'coverage: volatile.initial.network'
             AnalyticalImpactIfMissing = 'Cannot attribute acquisition-time network endpoints to processes'
         },
         [PSCustomObject]@{
             Objective = 'Interactive and logon sessions'
             Priority = 'P0'
-            Status = if (Test-Path -LiteralPath (Join-Path $script:StagingRoot '01_Volatile\logon_sessions_cim.csv')) { 'Success' } else { 'Missing' }
-            Evidence = 'logon_sessions_cim.csv; logged_on_user_associations_cim.csv; session_process_associations_cim.csv'
+            Status = Get-WinIRObjectiveStatus $coverageRows @('volatile.initial.sessions')
+            Evidence = 'coverage: volatile.initial.sessions; requires all three CIM association artifacts'
             AnalyticalImpactIfMissing = 'Cannot reconstruct current logon sessions independently of native session tools'
         },
         [PSCustomObject]@{
             Objective = 'Persistence configuration'
             Priority = 'P0'
-            Status = if (Test-Path -LiteralPath (Join-Path $script:StagingRoot '05_Persistence\services.csv')) { 'Success' } else { 'Missing' }
-            Evidence = 'services.csv; scheduled_tasks.csv; WMI subscription XML; startup and registry references'
+            Status = Get-WinIRObjectiveStatus $coverageRows @(
+                'persistence.services',
+                'persistence.tasks',
+                'persistence.wmi',
+                'persistence.startup'
+            )
+            Evidence = 'coverage: persistence.services, persistence.tasks, persistence.wmi, persistence.startup'
             AnalyticalImpactIfMissing = 'Service, task, startup, driver, and WMI persistence may be missed'
         },
         [PSCustomObject]@{
             Objective = 'Security core events'
             Priority = 'P0'
-            Status = if (($securityCoreExpectedCount -gt 0) -and ($securityCoreCoveredCount -eq $securityCoreExpectedCount)) { 'Success' } elseif ($securityCoreCoveredCount -gt 0) { 'Partial' } else { 'Missing' }
-            Evidence = "Security_core_recent_*.evtx and Security_core_export_groups.csv; CoveredGroups=$securityCoreCoveredCount/$securityCoreExpectedCount"
+            Status = Get-WinIRObjectiveStatus $coverageRows @('events.security.core')
+            Evidence = 'coverage: events.security.core'
             AnalyticalImpactIfMissing = 'Process creation, service installation, account change, task creation, and audit changes may be unavailable'
         },
         [PSCustomObject]@{
             Objective = 'Registry mechanism evidence'
             Priority = 'P1'
-            Status = if ((Test-Path -LiteralPath (Join-Path $script:StagingRoot '07_Registry\SYSTEM.hiv')) -and (Test-Path -LiteralPath (Join-Path $script:StagingRoot '07_Registry\SOFTWARE.hiv'))) { 'Success' } else { 'Partial' }
-            Evidence = '07_Registry\SYSTEM.hiv; SOFTWARE.hiv; user hives and targeted exports'
+            Status = Get-WinIRObjectiveStatus $coverageRows @('registry.system', 'registry.software')
+            Evidence = 'coverage: registry.system, registry.software'
             AnalyticalImpactIfMissing = 'Offline validation of services, tasks, policies, execution history, and user persistence is reduced'
         },
         [PSCustomObject]@{
             Objective = 'Browser delivery evidence'
             Priority = 'P1'
-            Status = if ($browserHistoryCount -gt 0) { 'Success' } else { 'Missing' }
-            Evidence = "09_Browsers recursive History artifacts; Count=$browserHistoryCount"
+            Status = $browserStatus
+            Evidence = 'coverage: browser.delivery and per-profile browser history sources'
             AnalyticalImpactIfMissing = 'Initial download URL, referrer, timing, and user-driven execution chain may be unavailable'
         },
         [PSCustomObject]@{
             Objective = 'Recent delivery content'
             Priority = 'P1'
-            Status = if ($recentCoverageCount -gt 0) { 'Success' } else { 'Missing' }
-            Evidence = "11_RecentFiles and selection_coverage.csv; CoveredRoots=$recentCoverageCount"
+            Status = Get-WinIRObjectiveStatus $coverageRows @('recent.delivery')
+            Evidence = 'coverage: recent.delivery and per-root bounded selection sources'
             AnalyticalImpactIfMissing = 'Original installers, archives, scripts, shortcuts, and nearby delivery files may not be preserved'
         },
         [PSCustomObject]@{
             Objective = 'Endpoint protection evidence'
             Priority = 'P1'
-            Status = if ($script:DefenderUnexpectedFailureCount -gt 0) { 'Partial' } elseif (($defenderEvidenceCount -gt 0) -and ($script:SecurityProductCount -gt 0)) { 'Success' } else { 'Missing' }
-            Evidence = "12_Defender; Files=$defenderEvidenceCount; RegisteredProducts=$($script:SecurityProductCount); DefenderCmdletsAccounted=$defenderCmdletCoverageCount"
+            Status = Get-WinIRObjectiveStatus $coverageRows @('defender.cmdlets', 'endpoint.security-products')
+            Evidence = "coverage: defender.cmdlets, endpoint.security-products; RegisteredProducts=$($script:SecurityProductCount)"
             AnalyticalImpactIfMissing = 'Exclusions, detections, remediation state, and process-taint provenance may be unavailable'
         },
         [PSCustomObject]@{
             Objective = 'Final volatile comparison'
             Priority = 'P1'
-            Status = if ((Test-Path -LiteralPath (Join-Path $script:StagingRoot '01_Volatile\final_processes.csv')) -and ((Test-Path -LiteralPath (Join-Path $script:StagingRoot '01_Volatile\final_tcp_connections.csv')) -or (Test-Path -LiteralPath (Join-Path $script:StagingRoot '01_Volatile\final_netstat_ano.txt')))) { 'Success' } else { 'Missing' }
-            Evidence = 'final_processes.csv; final_tcp_connections.csv; final_netstat_ano.txt'
+            Status = Get-WinIRObjectiveStatus $coverageRows @('volatile.final.processes', 'volatile.final.network')
+            Evidence = 'coverage: volatile.final.processes, volatile.final.network'
             AnalyticalImpactIfMissing = 'Cannot distinguish acquisition-time process or connection changes from stable state'
+        },
+        [PSCustomObject]@{
+            Objective = 'Messaging metadata and delivery evidence'
+            Priority = 'Optional'
+            Status = $communicationsStatus
+            Evidence = 'coverage: communications.metadata'
+            AnalyticalImpactIfMissing = 'The explicitly requested messaging metadata and delivery layer is incomplete'
         },
         [PSCustomObject]@{
             Objective = 'Sensitive messaging data'
             Priority = 'Optional'
-            Status = if (-not $IncludeSensitiveMessagingData) { 'NotRequested' } elseif ($sensitiveMessagingBoundedCount -gt 0) { 'Partial' } elseif ($sensitiveMessagingRows.Count -gt 0) { 'Success' } else { 'Missing' }
-            Evidence = "10_Communications sensitive databases and selection_coverage.csv; CoveredRoots=$($sensitiveMessagingRows.Count); BoundedRoots=$sensitiveMessagingBoundedCount"
+            Status = $sensitiveStatus
+            Evidence = 'coverage: communications.sensitive'
             AnalyticalImpactIfMissing = 'Only the explicitly requested messaging-data layer is incomplete; generic delivery, browser, execution, persistence, and volatile evidence remain independently assessed'
         },
         [PSCustomObject]@{
@@ -5166,6 +7187,117 @@ function Get-CollectionObjectiveRows {
     )
 }
 
+function Publish-WinIRFinalReceipt {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ReceiptDocument,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ReceiptPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ReceiptHashPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ReceiptSignaturePath,
+
+        [AllowNull()]
+        [Security.Cryptography.X509Certificates.X509Certificate2]$SigningCertificate
+    )
+
+    $partialReceiptPath = $ReceiptPath + '.partial'
+    $partialHashPath = $ReceiptHashPath + '.partial'
+    $partialSignaturePath = $ReceiptSignaturePath + '.partial'
+    foreach ($publishPath in @(
+        $ReceiptPath,
+        $ReceiptHashPath,
+        $partialReceiptPath,
+        $partialHashPath,
+        $partialSignaturePath
+    )) {
+        if (Test-Path -LiteralPath $publishPath) {
+            throw "Refusing to overwrite an existing receipt publication path: $publishPath"
+        }
+    }
+    if (($null -ne $SigningCertificate) -and (Test-Path -LiteralPath $ReceiptSignaturePath)) {
+        throw "Refusing to overwrite an existing receipt signature: $ReceiptSignaturePath"
+    }
+
+    $publishedSignature = $false
+    $publishedHash = $false
+    try {
+        $receiptBytes = $utf8NoBom.GetBytes($ReceiptDocument)
+        $receiptStream = New-Object IO.FileStream(
+            $partialReceiptPath,
+            [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write,
+            [IO.FileShare]::None
+        )
+        try {
+            $receiptStream.Write($receiptBytes, 0, $receiptBytes.Length)
+            $receiptStream.Flush()
+        }
+        finally {
+            $receiptStream.Dispose()
+        }
+
+        $signatureResult = $null
+        if ($null -ne $SigningCertificate) {
+            $signatureResult = New-WinIRDetachedCmsSignature -ContentPath $partialReceiptPath -SignaturePath $partialSignaturePath -Certificate $SigningCertificate
+        }
+
+        $receiptSha256 = (Get-FileHash -LiteralPath $partialReceiptPath -Algorithm SHA256).Hash
+        $receiptHashSidecar = ("{0} *{1}" -f $receiptSha256, (Split-Path -Leaf $ReceiptPath)) + [Environment]::NewLine
+        $hashBytes = (New-Object Text.ASCIIEncoding).GetBytes($receiptHashSidecar)
+        $hashStream = New-Object IO.FileStream(
+            $partialHashPath,
+            [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write,
+            [IO.FileShare]::None
+        )
+        try {
+            $hashStream.Write($hashBytes, 0, $hashBytes.Length)
+            $hashStream.Flush()
+        }
+        finally {
+            $hashStream.Dispose()
+        }
+
+        if ($null -ne $SigningCertificate) {
+            [IO.File]::Move($partialSignaturePath, $ReceiptSignaturePath)
+            $publishedSignature = $true
+        }
+        [IO.File]::Move($partialHashPath, $ReceiptHashPath)
+        $publishedHash = $true
+        [IO.File]::Move($partialReceiptPath, $ReceiptPath)
+
+        return [PSCustomObject]@{
+            ReceiptPath = $ReceiptPath
+            ReceiptSHA256 = $receiptSha256
+            ReceiptHashPath = $ReceiptHashPath
+            ReceiptSignaturePath = if ($null -ne $SigningCertificate) { $ReceiptSignaturePath } else { '' }
+            Signature = $signatureResult
+        }
+    }
+    catch {
+        $publicationError = $_
+        foreach ($partialPath in @($partialReceiptPath, $partialHashPath, $partialSignaturePath)) {
+            if (Test-Path -LiteralPath $partialPath -PathType Leaf) {
+                Remove-Item -LiteralPath $partialPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if (-not (Test-Path -LiteralPath $ReceiptPath -PathType Leaf)) {
+            if ($publishedHash -and (Test-Path -LiteralPath $ReceiptHashPath -PathType Leaf)) {
+                Remove-Item -LiteralPath $ReceiptHashPath -Force -ErrorAction SilentlyContinue
+            }
+            if ($publishedSignature -and (Test-Path -LiteralPath $ReceiptSignaturePath -PathType Leaf)) {
+                Remove-Item -LiteralPath $ReceiptSignaturePath -Force -ErrorAction SilentlyContinue
+            }
+        }
+        throw $publicationError
+    }
+}
+
 Write-Log "Starting WinIR Collector v$CollectorVersion."
 Write-Log "Staging root: $stagingRoot"
 Write-Log "Output directory: $outputFullPath"
@@ -5179,13 +7311,64 @@ if ($systemVolumeLowImpactMode) {
 if ($stagingNameCompacted) {
     Write-Log "Staging directory name was compacted to preserve the Windows PowerShell 5.1 path budget: $stagingName" 'WARN'
 }
+if ($script:IsResume) {
+    Write-Log ("Resuming committed checkpoint sequence {0}; attempt {1}; verified files={2}; rolled-back files={3}; truncated writers={4}." -f
+        $script:ResumeCheckpoint.sequence,
+        $script:ResumeAttempt,
+        $script:ResumeBoundaryResult.VerifiedRegisteredFiles,
+        @($script:ResumeBoundaryResult.RemovedUncommittedPaths).Count,
+        @($script:ResumeBoundaryResult.TruncatedWriterPaths).Count) 'WARN'
+}
+Save-CollectionCheckpoint -Status 'InProgress'
 
 $collectionFatalError = $null
 $archiveCreated = $false
 $finalZipPath = $null
 $finalHashPath = $null
+$finalReceiptPath = $null
+$finalReceiptSignaturePath = $null
+$finalReceiptHashPath = $null
+$packageFailureError = $null
 
 try {
+    Invoke-CollectionStage 'Volatile evidence capsule' {
+        $capsuleObservedUtc = [DateTime]::UtcNow
+        $capsuleProcesses = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($processRecord in @(Get-Process -ErrorAction SilentlyContinue | Sort-Object Id)) {
+            $processPath = ''
+            $processStartUtc = ''
+            try { $processPath = [string]$processRecord.Path } catch { $processPath = '' }
+            try { $processStartUtc = $processRecord.StartTime.ToUniversalTime().ToString('o') } catch { $processStartUtc = '' }
+            $capsuleProcesses.Add([PSCustomObject]@{
+                ObservedUtc = $capsuleObservedUtc.ToString('o')
+                ProcessId = [int]$processRecord.Id
+                ProcessName = [string]$processRecord.ProcessName
+                StartTimeUtc = $processStartUtc
+                ExecutablePath = $processPath
+                SessionId = [int]$processRecord.SessionId
+                HandleCount = [int]$processRecord.HandleCount
+                WorkingSetBytes = [int64]$processRecord.WorkingSet64
+            })
+        }
+        Export-CsvArtifact '01_Volatile\capsule_processes.csv' $capsuleProcesses.ToArray() 'VolatileCore' 'Earliest bounded process snapshot committed before slower collectors'
+        Invoke-NativeTextCapture (Join-Path $script:System32Path 'netstat.exe') @('-ano') '01_Volatile\capsule_netstat_ano.txt' 'VolatileCore' 30 'Earliest bounded network endpoint snapshot'
+        $capsuleDocument = [ordered]@{
+            schemaVersion = '1.0.0'
+            runId = $script:RunId
+            observedUtc = $capsuleObservedUtc.ToString('o')
+            resumeAttempt = $script:ResumeAttempt
+            processCount = $capsuleProcesses.Count
+            artifacts = @(
+                '01_Volatile/capsule_processes.csv',
+                '01_Volatile/capsule_netstat_ano.txt'
+            )
+            purpose = 'Minimum volatile evidence committed before slower acquisition stages'
+        }
+        $capsulePath = Get-StagingDestination '00_Metadata\volatile_capsule.json'
+        [void](Write-WinIRAtomicJson -Path $capsulePath -InputObject $capsuleDocument -Depth 8)
+        [void](Register-GeneratedFile $capsulePath 'VolatileCore' 'Atomic descriptor for the minimum volatile evidence capsule')
+    }
+
     Invoke-CollectionStage 'Metadata and time anchors' {
         try {
             Initialize-CaseIndicators -Values $Indicator -Path $IndicatorFile
@@ -5193,6 +7376,65 @@ try {
         catch {
             Write-CollectionError 'IndicatorInitialization' $IndicatorFile $_
             Initialize-CaseIndicators
+        }
+
+        $script:CapabilityRecords = @(Get-WinIRHostCapabilityMatrix -System32Path $script:System32Path)
+        $operatingSystemRecord = @(Invoke-SafeArrayQuery 'CapabilityMatrix' 'Win32_OperatingSystem support identity' {
+            Get-CimInstance -ClassName Win32_OperatingSystem |
+                Select-Object -First 1 Caption, BuildNumber, ProductType
+        }) | Select-Object -First 1
+        $supportBuildNumber = if ($null -ne $operatingSystemRecord) { [int]$operatingSystemRecord.BuildNumber } else { 0 }
+        $supportProductType = if ($null -ne $operatingSystemRecord) { [int]$operatingSystemRecord.ProductType } else { 0 }
+        $supportCaption = if ($null -ne $operatingSystemRecord) { [string]$operatingSystemRecord.Caption } else { '' }
+        $script:WindowsSupportDecision = Get-WinIRWindowsSupportDecision `
+            -BuildNumber $supportBuildNumber `
+            -PowerShellVersion $PSVersionTable.PSVersion `
+            -Is64BitOperatingSystem ([Environment]::Is64BitOperatingSystem) `
+            -Is64BitProcess ([Environment]::Is64BitProcess) `
+            -ProductType $supportProductType `
+            -Caption $supportCaption
+        if ($script:WindowsSupportDecision.State -ne 'Supported') {
+            $script:PartialCollection = $true
+        }
+
+        $collectorRequests = @{
+            Communications = [bool]$script:CollectMessagingArtifacts
+            Indicators = (@($script:CaseIndicators).Count -gt 0)
+            StandardOrDeep = ($CollectionProfile -in @('Standard', 'Deep'))
+            Deep = ($CollectionProfile -eq 'Deep')
+        }
+        $script:CollectorPlanRows = New-Object 'System.Collections.Generic.List[object]'
+        $script:CollectorPlansByStage = @{}
+        foreach ($contract in $script:CollectorContracts) {
+            $plan = New-WinIRCollectorPlan -Contract $contract -CapabilityRecords $script:CapabilityRecords -Requests $collectorRequests
+            $script:CollectorPlanRows.Add($plan)
+            $script:CollectorPlansByStage[[string]$contract.StageName] = $plan
+        }
+        Export-CsvArtifact '00_Metadata\capability_matrix.csv' $script:CapabilityRecords 'Metadata' 'Host feature probes used by versioned collector planning'
+        Export-CsvArtifact '00_Metadata\collector_plans.csv' $script:CollectorPlanRows.ToArray() 'Metadata' 'Plan state and missing required/optional capabilities for every built-in collector contract'
+        $capabilityDocument = [ordered]@{
+            schemaVersion = '1.0.0'
+            runId = $script:RunId
+            generatedUtc = [DateTime]::UtcNow.ToString('o')
+            supportPolicy = $script:WindowsSupportDecision
+            capabilities = $script:CapabilityRecords
+        }
+        $capabilityJsonPath = Get-StagingDestination '00_Metadata\capability_matrix.json'
+        [void](Write-WinIRAtomicJson -Path $capabilityJsonPath -InputObject $capabilityDocument -Depth 12)
+        [void](Register-GeneratedFile $capabilityJsonPath 'Metadata' 'Machine-readable host capability and Windows support matrix v1')
+        $contractsDocument = [ordered]@{
+            schemaVersion = '1.0.0'
+            runId = $script:RunId
+            generatedUtc = [DateTime]::UtcNow.ToString('o')
+            contracts = $script:CollectorContracts
+            plans = $script:CollectorPlanRows.ToArray()
+        }
+        $contractsJsonPath = Get-StagingDestination '00_Metadata\collector_contracts.json'
+        [void](Write-WinIRAtomicJson -Path $contractsJsonPath -InputObject $contractsDocument -Depth 12)
+        [void](Register-GeneratedFile $contractsJsonPath 'Metadata' 'Versioned Plan/Collect/Result/Coverage contracts and acquisition plans')
+        foreach ($capabilityRecord in $script:CapabilityRecords) {
+            $capabilityState = if ([string]$capabilityRecord.State -eq 'Available') { 'Collected' } else { 'Unavailable' }
+            [void](Register-SourceCoverage -SourceId (Get-WinIRStableId 'source' ('capability|{0}' -f $capabilityRecord.CapabilityId) 24) -CollectorId 'capability.matrix' -State $capabilityState -Target ([string]$capabilityRecord.CapabilityId) -Required:$false -Discovered 1 -Attempted 1 -Collected $(if ($capabilityState -eq 'Collected') { 1 } else { 0 }) -ConsistencyMode 'CapabilityProbe' -Message ([string]$capabilityRecord.Evidence))
         }
 
         $scriptPath = $script:CollectorScriptPath
@@ -5354,8 +7596,18 @@ IMPORTANT
         foreach ($runtimeProcess in @(Get-Process -ErrorAction SilentlyContinue)) {
             $runtimePath = ''
             $runtimeStartTime = $null
-            try { $runtimePath = $runtimeProcess.Path } catch { }
-            try { $runtimeStartTime = $runtimeProcess.StartTime } catch { }
+            try {
+                $runtimePath = $runtimeProcess.Path
+            }
+            catch {
+                Write-Verbose ("Runtime process path is unavailable for PID {0}: {1}" -f $runtimeProcess.Id, $_.Exception.Message)
+            }
+            try {
+                $runtimeStartTime = $runtimeProcess.StartTime
+            }
+            catch {
+                Write-Verbose ("Runtime process start time is unavailable for PID {0}: {1}" -f $runtimeProcess.Id, $_.Exception.Message)
+            }
             try {
                 $processRuntimeRows.Add([PSCustomObject]@{
                     Id = $runtimeProcess.Id
@@ -5560,7 +7812,7 @@ IMPORTANT
                     $processExecutablePath = [string]$process.Path
                 }
                 catch {
-                    # Protected processes may not expose their executable path.
+                    Write-Verbose ("Protected process executable path is unavailable for PID {0}: {1}" -f $candidatePid, $_.Exception.Message)
                 }
                 if ((-not [string]::IsNullOrWhiteSpace($processExecutablePath)) -and
                     (Test-LocalEvidencePath $processExecutablePath) -and
@@ -5596,7 +7848,7 @@ IMPORTANT
                             $moduleCompanyName = Get-ObjectPropertyValue $moduleVersionInfo 'CompanyName'
                         }
                         catch {
-                            # Version metadata is optional.
+                            Write-Verbose ("Module version metadata is unavailable for {0}: {1}" -f $moduleFileName, $_.Exception.Message)
                         }
                     }
                     $moduleRows.Add([PSCustomObject]@{
@@ -5713,6 +7965,117 @@ IMPORTANT
             Export-CsvArtifact '13_LateralMovement\smb_open_files.csv' @(Invoke-SafeArrayQuery 'InitialVolatile' 'Get-SmbOpenFile' { Get-SmbOpenFile }) 'LateralMovement' 'Current SMB open files'
         }
     }
+
+    Invoke-CollectionStage 'Expanded volatile execution context' {
+        $securityContextRows = New-Object 'System.Collections.Generic.List[object]'
+        $processSecurityState = 'Unavailable'
+        $processSecurityMessage = ''
+        try {
+            $requestedProcessIds = @($script:InitialProcessRecords | ForEach-Object { [int]$_.ProcessId } | Sort-Object -Unique)
+            $nativeSecurityRows = @(Get-WinIRProcessSecurityContext -ProcessId $requestedProcessIds -MaximumProcesses 8192)
+            $processRecordById = @{}
+            foreach ($processRecord in $script:InitialProcessRecords) { $processRecordById[[int]$processRecord.ProcessId] = $processRecord }
+            foreach ($securityRow in $nativeSecurityRows) {
+                $processRecord = if ($processRecordById.ContainsKey([int]$securityRow.ProcessId)) { $processRecordById[[int]$securityRow.ProcessId] } else { $null }
+                $securityContextRows.Add([PSCustomObject]@{
+                    SchemaVersion = '1.0.0'
+                    ProcessId = $securityRow.ProcessId
+                    ParentProcessId = if ($null -ne $processRecord) { $processRecord.ParentProcessId } else { '' }
+                    ProcessName = if ($null -ne $processRecord) { $processRecord.Name } else { '' }
+                    ExecutablePath = if ($null -ne $processRecord) { $processRecord.ExecutablePath } else { '' }
+                    CreationDate = if ($null -ne $processRecord) { $processRecord.CreationDate } else { '' }
+                    QueryStatus = $securityRow.QueryStatus
+                    Win32Error = $securityRow.Win32Error
+                    ErrorMessage = $securityRow.ErrorMessage
+                    UserSid = $securityRow.UserSid
+                    UserName = $securityRow.UserName
+                    IntegritySid = $securityRow.IntegritySid
+                    IntegrityRid = $securityRow.IntegrityRid
+                    IntegrityLevel = $securityRow.IntegrityLevel
+                    Elevated = $securityRow.Elevated
+                    ElevationType = $securityRow.ElevationType
+                    IsAppContainer = $securityRow.IsAppContainer
+                    TokenSessionId = $securityRow.TokenSessionId
+                    VirtualizationEnabled = $securityRow.VirtualizationEnabled
+                    UiAccess = $securityRow.UiAccess
+                    ProtectionLevel = $securityRow.ProtectionLevel
+                    ProtectionName = $securityRow.ProtectionName
+                    ProcessMachine = ('0x{0:X4}' -f [uint16]$securityRow.ProcessMachine)
+                    NativeMachine = ('0x{0:X4}' -f [uint16]$securityRow.NativeMachine)
+                })
+            }
+            $successfulSecurityRows = @($securityContextRows | Where-Object { $_.QueryStatus -eq 'Collected' }).Count
+            $failedSecurityRows = $securityContextRows.Count - $successfulSecurityRows
+            $processSecurityState = if ($requestedProcessIds.Count -gt 8192 -or ($failedSecurityRows -gt 0 -and $successfulSecurityRows -gt 0)) {
+                'Bounded'
+            }
+            elseif ($successfulSecurityRows -gt 0) {
+                'Collected'
+            }
+            elseif ($requestedProcessIds.Count -eq 0) {
+                'Empty'
+            }
+            else {
+                'Unavailable'
+            }
+            $processSecurityMessage = "Requested=$($requestedProcessIds.Count); Returned=$($securityContextRows.Count); Collected=$successfulSecurityRows; Failed=$failedSecurityRows"
+        }
+        catch {
+            $processSecurityMessage = $_.Exception.Message
+            Write-CollectionError 'ExpandedVolatile' 'Process security contexts' $_ -MarksPartial:$false
+        }
+        Export-CsvArtifact '01_Volatile\ExecutionContext\process_security_context.csv' $securityContextRows.ToArray() 'VolatileCore' 'Per-process token user, SID, integrity, elevation, app-container, architecture, and protection-level context'
+        [void](Register-SourceCoverage -SourceId 'volatile.process-security-context' -CollectorId 'volatile.execution-context' -State $processSecurityState -Target 'Current process token and protection metadata' -Required:$false -Discovered $script:InitialProcessRecords.Count -Attempted $securityContextRows.Count -Collected (@($securityContextRows | Where-Object { $_.QueryStatus -eq 'Collected' }).Count) -ConsistencyMode 'PointInTimeNativeTokenQuery' -Message $processSecurityMessage)
+
+        $namedPipeRows = @()
+        $namedPipeState = 'Unavailable'
+        $namedPipeMessage = ''
+        try {
+            $namedPipeRows = @(Get-WinIRNamedPipeSnapshot -MaximumPipes 10000)
+            $namedPipeState = if ($namedPipeRows.Count -eq 0) { 'Empty' } elseif ($namedPipeRows.Count -ge 10000) { 'Bounded' } else { 'Collected' }
+            $namedPipeMessage = if ($namedPipeRows.Count -ge 10000) { 'Named-pipe snapshot reached the 10,000-row bound.' } else { "Named pipes observed=$($namedPipeRows.Count)" }
+        }
+        catch {
+            $namedPipeMessage = $_.Exception.Message
+            Write-CollectionError 'ExpandedVolatile' 'Named-pipe namespace' $_ -MarksPartial:$false
+        }
+        Export-CsvArtifact '01_Volatile\ExecutionContext\named_pipes.csv' $namedPipeRows 'VolatileCore' 'Point-in-time named-pipe namespace snapshot; no pipe was opened or connected'
+        [void](Register-SourceCoverage -SourceId 'volatile.named-pipes' -CollectorId 'volatile.execution-context' -State $namedPipeState -Target '\\.\pipe\' -Required:$false -Discovered $namedPipeRows.Count -Attempted $namedPipeRows.Count -Collected $namedPipeRows.Count -ConsistencyMode 'NamespaceEnumerationNoConnect' -Message $namedPipeMessage)
+
+        if (Get-Command -Name Get-ProcessMitigation -ErrorAction SilentlyContinue) {
+            $systemMitigations = @(Invoke-SafeArrayQuery 'ExpandedVolatile' 'Get-ProcessMitigation -System' { Get-ProcessMitigation -System })
+            Export-ClixmlArtifact '02_System\ExecutionContext\system_process_mitigations.xml' $systemMitigations 'System' 'System-wide exploit-mitigation policy state'
+            [void](Register-SourceCoverage -SourceId 'execution.system-mitigations' -CollectorId 'volatile.execution-context' -State $(if ($systemMitigations.Count -gt 0) { 'Collected' } else { 'Empty' }) -Target 'Get-ProcessMitigation -System' -Required:$false -Discovered $systemMitigations.Count -Attempted 1 -Collected $systemMitigations.Count -ConsistencyMode 'PowerShellCmdletSnapshot')
+        }
+        else {
+            [void](Register-SourceCoverage -SourceId 'execution.system-mitigations' -CollectorId 'volatile.execution-context' -State 'Unavailable' -Target 'Get-ProcessMitigation -System' -Required:$false -ConsistencyMode 'CapabilityProbe' -Message 'Get-ProcessMitigation is unavailable.')
+        }
+
+        foreach ($executionRegistryQuery in @(
+            [PSCustomObject]@{ Id = 'execution.amsi-providers'; Key = 'HKLM\SOFTWARE\Microsoft\AMSI\Providers'; Output = 'amsi_providers.txt' },
+            [PSCustomObject]@{ Id = 'execution.powershell-policy'; Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell'; Output = 'powershell_policy.txt' },
+            [PSCustomObject]@{ Id = 'execution.powershell-engine'; Key = 'HKLM\SOFTWARE\Microsoft\PowerShell\3\PowerShellEngine'; Output = 'powershell_engine.txt' },
+            [PSCustomObject]@{ Id = 'execution.etw-autologgers'; Key = 'HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger'; Output = 'etw_autologgers.txt' }
+        )) {
+            Invoke-NativeTextCapture $script:RegExe @('query', $executionRegistryQuery.Key, '/s') (Join-Path '02_System\ExecutionContext' $executionRegistryQuery.Output) 'System' 60 ("Read-only execution security configuration: {0}" -f $executionRegistryQuery.Key)
+        }
+        $memoryPlan = [ordered]@{
+            schemaVersion = '1.0.0'
+            generatedUtc = [DateTime]::UtcNow.ToString('o')
+            automaticMemoryAcquisition = $false
+            rationale = 'WinIR does not load or execute an opaque memory-acquisition driver on the affected host.'
+            candidateSource = '01_Volatile/memory_acquisition_candidates.csv'
+            externalToolRequirements = @(
+                'Explicit operator authorization and destination capacity check',
+                'Pinned vendor hash and Authenticode identity',
+                'Documented supported Windows build and driver behavior',
+                'Independent output hash and external chain-of-custody receipt'
+            )
+        }
+        $memoryPlanPath = Get-StagingDestination '01_Volatile\ExecutionContext\memory_acquisition_plan.json'
+        [void](Write-WinIRAtomicJson -Path $memoryPlanPath -InputObject $memoryPlan -Depth 8)
+        [void](Register-GeneratedFile $memoryPlanPath 'VolatileCore' 'Safe handoff plan for separately authorized memory acquisition')
+    } $false
 
     Invoke-CollectionStage 'System, account, and network configuration' {
         Write-TextArtifact '02_System\computer_system.txt' {
@@ -5900,6 +8263,7 @@ IMPORTANT
             })
             $taskRows = New-Object 'System.Collections.Generic.List[object]'
             $taskActionRows = New-Object 'System.Collections.Generic.List[object]'
+            $taskComHandlerRows = New-Object 'System.Collections.Generic.List[object]'
             $taskIndex = 0
             foreach ($task in $tasks) {
                 $taskIndex++
@@ -5921,6 +8285,17 @@ IMPORTANT
                         $actionWorkingDirectory,
                         (Get-ObjectPropertyValue $action 'ClassId'),
                         (Get-ObjectPropertyValue $action 'Data'))
+                    $actionClassId = [string](Get-ObjectPropertyValue $action 'ClassId')
+                    if (-not [string]::IsNullOrWhiteSpace($actionClassId)) {
+                        $taskComHandlerRows.Add([PSCustomObject]@{
+                            TaskPath = $task.TaskPath
+                            TaskName = $task.TaskName
+                            ActionType = $actionType
+                            ClassId = $actionClassId
+                            Data = [string](Get-ObjectPropertyValue $action 'Data')
+                            Source = "Task $($task.TaskPath)$($task.TaskName)"
+                        })
+                    }
                     if (-not [string]::IsNullOrWhiteSpace($actionExecute)) {
                         $taskActionRows.Add([PSCustomObject]@{
                             Source = "Task $($task.TaskPath)$($task.TaskName)"
@@ -5978,6 +8353,7 @@ IMPORTANT
             $script:TaskActionReferences = $taskActionRows.ToArray()
             Export-CsvArtifact '05_Persistence\scheduled_tasks.csv' $script:TaskRecords 'Persistence' 'Structured scheduled-task inventory'
             Export-CsvArtifact '05_Persistence\scheduled_task_actions.csv' $script:TaskActionReferences 'Persistence' 'Structured task actions retained without display-string reparsing'
+            Export-CsvArtifact '05_Persistence\scheduled_task_com_handlers.csv' $taskComHandlerRows.ToArray() 'Persistence' 'Scheduled-task COM handler ClassId and bounded data retained without display-string reparsing'
         }
 
         Copy-SelectedFilesFromTree (Join-Path $env:SystemRoot 'System32\Tasks') '05_Persistence\TaskFiles' 'Persistence' @() @() 'Raw scheduled-task file' 8 3000 $null (100MB) -AffectsCompleteness:$false
@@ -6013,11 +8389,11 @@ IMPORTANT
         $startupRoots = @(
             (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup')
         )
-        foreach ($profile in (Get-UserProfiles)) {
-            if ($profile.Special) {
+        foreach ($userProfile in (Get-UserProfiles)) {
+            if ($userProfile.Special) {
                 continue
             }
-            $startupRoots += (Join-Path $profile.LocalPath 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')
+            $startupRoots += (Join-Path $userProfile.LocalPath 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')
         }
         $startupIndex = 0
         foreach ($startupRoot in $startupRoots) {
@@ -6096,8 +8472,22 @@ IMPORTANT
         }
 
         $referenceCandidateRows = New-Object 'System.Collections.Generic.List[object]'
+        $parsedPersistenceReferenceRows = New-Object 'System.Collections.Generic.List[object]'
         foreach ($reference in $referencedCommands) {
-            foreach ($executablePath in @(Get-LocalFilePathsFromCommandLine ([string]$reference.Command) ([string]$reference.WorkingDirectory))) {
+            $structuredReferences = @(Get-WinIRPersistenceReferences `
+                -CommandLine ([string]$reference.Command) `
+                -WorkingDirectory ([string]$reference.WorkingDirectory) `
+                -SourceKind ([string]$reference.Kind) `
+                -Source ([string]$reference.Source) `
+                -SystemRoot $env:SystemRoot)
+            foreach ($structuredReference in $structuredReferences) {
+                $parsedPersistenceReferenceRows.Add($structuredReference)
+            }
+            foreach ($structuredReference in @($structuredReferences | Where-Object {
+                ([string]$_.ReferenceType -eq 'LocalFile') -and
+                (-not [string]::IsNullOrWhiteSpace([string]$_.NormalizedPath))
+            })) {
+                $executablePath = [string]$structuredReference.NormalizedPath
                 $exists = (
                     (Test-LocalEvidencePath $executablePath) -and
                     (Test-Path -LiteralPath $executablePath -PathType Leaf)
@@ -6112,6 +8502,12 @@ IMPORTANT
                 $referenceRow = [PSCustomObject]@{
                     Source = $reference.Source
                     Kind = $reference.Kind
+                    ReferenceId = $structuredReference.ReferenceId
+                    ReferenceType = $structuredReference.ReferenceType
+                    ReferenceRole = $structuredReference.Role
+                    Interpreter = $structuredReference.Interpreter
+                    ExtractionRule = $structuredReference.ExtractionRule
+                    ParseConfidence = $structuredReference.Confidence
                     Command = $reference.Command
                     WorkingDirectory = $reference.WorkingDirectory
                     ReferencedPath = $executablePath
@@ -6161,12 +8557,14 @@ IMPORTANT
                     [void](Add-FileCandidateSignal $candidate 'WmiPersistence')
                 }
                 $candidate.Tier = Get-FileCandidateTier ([int]$candidate.Score) ([bool]$candidate.Required)
+                $candidate.SignalExplanation = Get-WinIRCandidateSignalExplanation -Policy $script:CandidatePolicy -SignalIds $candidate.Signals.ToArray()
                 $referenceRow.CandidateId = $candidate.CandidateId
                 $referenceRow.CandidateKey = $candidate.Path.ToLowerInvariant()
                 $referenceRow.SignatureStatus = $candidate.SignatureStatus
                 $referenceRow.SignerSubject = $candidate.SignerSubject
             }
         }
+        Export-CsvArtifact '05_Persistence\parsed_persistence_references.csv' $parsedPersistenceReferenceRows.ToArray() 'Persistence' 'Typed local-file, remote, inline, encoded, wrapper, and ambiguity references from services, tasks, startup, and WMI sources'
 
         Invoke-PrioritizedFileCandidateCollection
         foreach ($referenceRow in $referenceCandidateRows) {
@@ -6191,7 +8589,8 @@ IMPORTANT
         Invoke-NativeTextCapture (Join-Path $script:System32Path 'auditpol.exe') @('/get', '/category:*', '/r') '06_EventLogs\audit_policy.csv.txt' 'EventLogs' 60 'Effective local audit policy; used to distinguish absence from non-auditing'
 
         $lookbackMilliseconds = [int64]$LookbackDays * 24 * 60 * 60 * 1000
-        $recentLogonDays = [Math]::Min($LookbackDays, 30)
+        $eventProfile = $script:EventProfile.SelectedProfile
+        $recentLogonDays = [Math]::Min($LookbackDays, [int]$eventProfile.securityLogons.maximumLookbackDays)
         $recentLogonMilliseconds = [int64]$recentLogonDays * 24 * 60 * 60 * 1000
         $allRecentQuery = "*[System[TimeCreated[timediff(@SystemTime) <= $lookbackMilliseconds]]]"
         $eventStartUtc = [DateTime]::UtcNow.AddDays(-1 * $LookbackDays)
@@ -6199,11 +8598,7 @@ IMPORTANT
 
         # Security is collected before lower-priority channels so that the event
         # category budget cannot be consumed first by verbose operational logs.
-        $securityCoreIds = @(
-            1102, 4616, 4648, 4672, 4688, 4697, 4698, 4699, 4700,
-            4701, 4702, 4719, 4720, 4722, 4724, 4725, 4726, 4728,
-            4732, 4735, 4738, 4756, 4776, 4798, 4799, 5140, 5145
-        )
+        $securityCoreIds = @($eventProfile.securityCore.eventIds | ForEach-Object { [int]$_ })
         $script:SecurityCoreExportResults = @(
             Export-EventLogIdGroups `
                 'Security' `
@@ -6212,49 +8607,28 @@ IMPORTANT
                 $lookbackMilliseconds `
                 $eventStartUtc `
                 $eventEndUtc `
-                7
+                ([int]$eventProfile.securityCore.windowDays) `
+                ([string]$eventProfile.securityCore.queryId) `
+                ([bool]$eventProfile.securityCore.required)
         )
         Export-CsvArtifact '06_EventLogs\Security_core_export_groups.csv' $script:SecurityCoreExportResults 'EventLogs' 'Security event-ID groups and export outcomes'
 
-        $securityLogonQuery = "*[System[((EventID=4624 or EventID=4625 or EventID=4634 or EventID=4647) and TimeCreated[timediff(@SystemTime) <= $recentLogonMilliseconds])]]"
-        $securityLogonResult = Export-EventLogChannel 'Security' 'Security_logons_recent.evtx' $securityLogonQuery 300
+        $securityLogonCondition = ConvertTo-WinIREventIdCondition @($eventProfile.securityLogons.eventIds | ForEach-Object { [int]$_ })
+        $securityLogonQuery = "*[System[(($securityLogonCondition) and TimeCreated[timediff(@SystemTime) <= $recentLogonMilliseconds])]]"
+        $securityLogonResult = Export-EventLogChannel ([string]$eventProfile.securityLogons.channel) ([string]$eventProfile.securityLogons.outputName) $securityLogonQuery 300 ([string]$eventProfile.securityLogons.queryId) ([bool]$eventProfile.securityLogons.required)
         if ((-not $securityLogonResult.Success) -and ($securityLogonResult.Status -notin @('EmptyOrMissing', 'Budget', 'QueryError'))) {
             $logonStartUtc = [DateTime]::UtcNow.AddDays(-1 * $recentLogonDays)
-            Export-EventLogWindows 'Security' 'Security_logons_window' $logonStartUtc $eventEndUtc 3 '(EventID=4624 or EventID=4625 or EventID=4634 or EventID=4647)' 200
+            Export-EventLogWindows ([string]$eventProfile.securityLogons.channel) 'Security_logons_window' $logonStartUtc $eventEndUtc ([int]$eventProfile.securityLogons.windowDays) $securityLogonCondition 200 ([string]$eventProfile.securityLogons.queryId) ([bool]$eventProfile.securityLogons.required)
         }
 
-        $channels = @(
-            [PSCustomObject]@{ Channel = 'System'; Name = 'System_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Application'; Name = 'Application_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Windows PowerShell'; Name = 'Windows_PowerShell_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-PowerShell/Operational'; Name = 'PowerShell_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-Windows Defender/Operational'; Name = 'Defender_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-TaskScheduler/Operational'; Name = 'TaskScheduler_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-WMI-Activity/Operational'; Name = 'WMI_Activity_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-Bits-Client/Operational'; Name = 'BITS_Client_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-DNS-Client/Operational'; Name = 'DNS_Client_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-NetworkProfile/Operational'; Name = 'NetworkProfile_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; Name = 'WLAN_AutoConfig_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall'; Name = 'Windows_Firewall_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational'; Name = 'RDP_RemoteConnectionManager_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational'; Name = 'RDP_LocalSessionManager_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-TerminalServices-RDPClient/Operational'; Name = 'RDP_Client_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational'; Name = 'RDP_CoreTS_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-WinRM/Operational'; Name = 'WinRM_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-SMBClient/Connectivity'; Name = 'SMBClient_Connectivity_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-SMBClient/Security'; Name = 'SMBClient_Security_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-SMBServer/Operational'; Name = 'SMBServer_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-CodeIntegrity/Operational'; Name = 'CodeIntegrity_Operational_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-AppLocker/EXE and DLL'; Name = 'AppLocker_EXE_DLL_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-AppLocker/MSI and Script'; Name = 'AppLocker_MSI_Script_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-DriverFrameworks-UserMode/Operational'; Name = 'DriverFrameworks_UserMode_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-Partition/Diagnostic'; Name = 'Partition_Diagnostic_recent.evtx' },
-            [PSCustomObject]@{ Channel = 'Microsoft-Windows-Sysmon/Operational'; Name = 'Sysmon_Operational_recent.evtx' }
-        )
+        $channels = @($eventProfile.channels)
         $channelConfigurationRows = New-Object 'System.Collections.Generic.List[object]'
         try {
             $securityLogInfo = Get-WinEvent -ListLog 'Security' -ErrorAction Stop
             $channelConfigurationRows.Add([PSCustomObject]@{
+                QueryId = 'security.core;security.logons'
+                ProfileName = $script:EventProfile.ProfileName
+                Required = $true
                 LogName = $securityLogInfo.LogName
                 IsEnabled = $securityLogInfo.IsEnabled
                 RecordCount = $securityLogInfo.RecordCount
@@ -6271,14 +8645,22 @@ IMPORTANT
             Write-CollectionError 'EventLog.ChannelMetadata' 'Security' $_
         }
         foreach ($channel in $channels) {
-            $channelIsRequired = ($channel.Channel -in @('System', 'Application'))
+            $channelName = [string]$channel.channel
+            $channelOutputName = [string]$channel.outputName
+            $channelQueryId = [string]$channel.queryId
+            $channelIsRequired = [bool]$channel.required
             if (Test-CollectionDeadline) {
-                Write-SkippedArtifact 'EventLogs' $channel.Channel 0 ("Deadline reached before channel; missing {0:o} to {1:o}" -f $eventStartUtc, $eventEndUtc) -MarksPartial
+                $deadlineMessage = "Deadline reached before channel; missing {0:o} to {1:o}" -f $eventStartUtc, $eventEndUtc
+                Write-SkippedArtifact 'EventLogs' $channelName 0 $deadlineMessage -MarksPartial:$channelIsRequired
+                [void](Register-EventQueryCoverage $channelQueryId $channelName $channelOutputName '' $channelIsRequired 'Bounded' 'Deadline' 1460 0 $deadlineMessage)
                 continue
             }
             try {
-                $logInfo = Get-WinEvent -ListLog $channel.Channel -ErrorAction Stop
+                $logInfo = Get-WinEvent -ListLog $channelName -ErrorAction Stop
                 $channelConfigurationRows.Add([PSCustomObject]@{
+                    QueryId = $channelQueryId
+                    ProfileName = $script:EventProfile.ProfileName
+                    Required = $channelIsRequired
                     LogName = $logInfo.LogName
                     IsEnabled = $logInfo.IsEnabled
                     RecordCount = $logInfo.RecordCount
@@ -6291,36 +8673,42 @@ IMPORTANT
                     OwningProviderName = $logInfo.OwningProviderName
                 })
                 if (-not $logInfo.IsEnabled) {
-                    Write-SkippedArtifact 'EventLogs' $channel.Channel 0 'Event channel exists but is disabled'
+                    Write-SkippedArtifact 'EventLogs' $channelName 0 'Event channel exists but is disabled' -MarksPartial:$channelIsRequired
+                    [void](Register-EventQueryCoverage $channelQueryId $channelName $channelOutputName '' $channelIsRequired 'Unavailable' 'Disabled' 0 0 'Event channel exists but is disabled.')
                     continue
                 }
                 if ([int64]$logInfo.FileSize -gt $script:MaxFileBytes) {
-                    $windowDays = 7
-                    if ($channel.Channel -eq 'Microsoft-Windows-Sysmon/Operational') {
-                        $windowDays = 1
+                    $windowDays = [int]$channel.windowDays
+                    $prefix = [IO.Path]::GetFileNameWithoutExtension($channelOutputName)
+                    $windowStatus = Export-EventLogWindows $channelName $prefix $eventStartUtc $eventEndUtc $windowDays '' 200 $channelQueryId $channelIsRequired
+                    if ([string]::IsNullOrWhiteSpace([string]$windowStatus)) {
+                        [void](Register-EventQueryCoverage $channelQueryId $channelName $channelOutputName '' $channelIsRequired 'Failed' 'WindowExportNoResult' 15002 0 'Bounded channel export returned no terminal result.')
                     }
-                    $prefix = [IO.Path]::GetFileNameWithoutExtension($channel.Name)
-                    Export-EventLogWindows $channel.Channel $prefix $eventStartUtc $eventEndUtc $windowDays '' 200
                 }
                 else {
-                    $channelExportResult = Export-EventLogChannel $channel.Channel $channel.Name $allRecentQuery 240
+                    $channelExportResult = Export-EventLogChannel $channelName $channelOutputName $allRecentQuery 240 $channelQueryId $channelIsRequired
                     if ((-not $channelExportResult.Success) -and ($channelExportResult.Status -in @('Oversize', 'Timeout'))) {
-                        $prefix = [IO.Path]::GetFileNameWithoutExtension($channel.Name)
-                        Export-EventLogWindows $channel.Channel $prefix $eventStartUtc $eventEndUtc 7 '' 200
+                        $prefix = [IO.Path]::GetFileNameWithoutExtension($channelOutputName)
+                        Export-EventLogWindows $channelName $prefix $eventStartUtc $eventEndUtc ([int]$channel.windowDays) '' 200 $channelQueryId $channelIsRequired
                     }
                 }
             }
             catch {
-                Write-SkippedArtifact 'EventLogs' $channel.Channel 0 ("Event channel unavailable or inaccessible: {0}" -f $_.Exception.Message) -MarksPartial:$channelIsRequired
+                $unavailableMessage = "Event channel unavailable or inaccessible: {0}" -f $_.Exception.Message
+                Write-SkippedArtifact 'EventLogs' $channelName 0 $unavailableMessage -MarksPartial:$channelIsRequired
+                [void](Register-EventQueryCoverage $channelQueryId $channelName $channelOutputName '' $channelIsRequired 'Unavailable' 'Unavailable' 15003 0 $unavailableMessage)
             }
         }
         Export-CsvArtifact '06_EventLogs\key_channel_configuration.csv' $channelConfigurationRows.ToArray() 'Metadata' 'Enabled state, retention capacity, record count, and current size for key channels'
 
-        $systemPriorityExpression = '(EventID=104 or EventID=6005 or EventID=6006 or EventID=6008 or EventID=1074 or EventID=7034 or EventID=7035 or EventID=7036 or EventID=7040 or EventID=7045)'
-        $systemPriorityQuery = "*[System[(($systemPriorityExpression) and TimeCreated[timediff(@SystemTime) <= $lookbackMilliseconds])]]"
-        $systemPriorityResult = Export-EventLogChannel 'System' 'System_priority_events.evtx' $systemPriorityQuery 240
-        if ((-not $systemPriorityResult.Success) -and ($systemPriorityResult.Status -in @('Oversize', 'Timeout'))) {
-            Export-EventLogWindows 'System' 'System_priority_window' $eventStartUtc $eventEndUtc 7 $systemPriorityExpression 200
+        foreach ($priorityQuery in @($eventProfile.priorityQueries)) {
+            $priorityExpression = ConvertTo-WinIREventIdCondition @($priorityQuery.eventIds | ForEach-Object { [int]$_ })
+            $priorityXPath = "*[System[(($priorityExpression) and TimeCreated[timediff(@SystemTime) <= $lookbackMilliseconds])]]"
+            $priorityResult = Export-EventLogChannel ([string]$priorityQuery.channel) ([string]$priorityQuery.outputName) $priorityXPath 240 ([string]$priorityQuery.queryId) ([bool]$priorityQuery.required)
+            if ((-not $priorityResult.Success) -and ($priorityResult.Status -in @('Oversize', 'Timeout'))) {
+                $priorityPrefix = [IO.Path]::GetFileNameWithoutExtension([string]$priorityQuery.outputName) + '_window'
+                Export-EventLogWindows ([string]$priorityQuery.channel) $priorityPrefix $eventStartUtc $eventEndUtc ([int]$priorityQuery.windowDays) $priorityExpression 200 ([string]$priorityQuery.queryId) ([bool]$priorityQuery.required)
+            }
         }
 
         $firewallLog = Join-Path $env:SystemRoot 'System32\LogFiles\Firewall\pfirewall.log'
@@ -6332,13 +8720,34 @@ IMPORTANT
         [void](Save-RegistryHive 'HKLM\SYSTEM' 'SYSTEM.hiv' 'SYSTEM hive: services, drivers, Shimcache, BAM/DAM, USB, network configuration' (Join-Path $configRoot 'SYSTEM'))
         [void](Save-RegistryHive 'HKLM\SOFTWARE' 'SOFTWARE.hiv' 'SOFTWARE hive: installed software, persistence, policies, TaskCache' (Join-Path $configRoot 'SOFTWARE'))
         [void](Save-RegistryHive 'HKU\.DEFAULT' 'DEFAULT.hiv' 'Default user registry hive' (Join-Path $configRoot 'DEFAULT'))
-        if ($IncludeSensitiveRegistryHives) {
+        $samScope = Register-SensitiveScopeRequest -DataClass 'CredentialRegistry' -UserSid 'SYSTEM' -Application 'WindowsRegistry' -Requested ([bool]$IncludeSensitiveRegistryHives) -DestinationPrefix '07_Registry/SAM_sensitive.hiv'
+        $securityScope = Register-SensitiveScopeRequest -DataClass 'CredentialRegistry' -UserSid 'SYSTEM' -Application 'WindowsRegistry' -Requested ([bool]$IncludeSensitiveRegistryHives) -DestinationPrefix '07_Registry/SECURITY_sensitive.hiv'
+        [void](Register-SensitiveScopeRequest -DataClass 'CredentialRegistry' -UserSid 'SYSTEM' -Application 'WindowsRegistry' -Requested ([bool]$IncludeSensitiveRegistryHives) -DestinationPrefix '07_Registry/RawHiveSets/SAM')
+        [void](Register-SensitiveScopeRequest -DataClass 'CredentialRegistry' -UserSid 'SYSTEM' -Application 'WindowsRegistry' -Requested ([bool]$IncludeSensitiveRegistryHives) -DestinationPrefix '07_Registry/RawHiveSets/SECURITY')
+        $collectCredentialHives = ([bool]$samScope.Allowed -and [bool]$securityScope.Allowed)
+        if ($collectCredentialHives) {
             [void](Save-RegistryHive 'HKLM\SAM' 'SAM_sensitive.hiv' 'Sensitive optional hive; contains local account credential material' (Join-Path $configRoot 'SAM'))
             [void](Save-RegistryHive 'HKLM\SECURITY' 'SECURITY_sensitive.hiv' 'Sensitive optional hive; contains LSA security material' (Join-Path $configRoot 'SECURITY'))
         }
         else {
-            Write-SkippedArtifact 'Registry' 'HKLM\SAM' 0 'Sensitive hive omitted by default; use -IncludeSensitiveRegistryHives if formally required'
-            Write-SkippedArtifact 'Registry' 'HKLM\SECURITY' 0 'Sensitive hive omitted by default; use -IncludeSensitiveRegistryHives if formally required'
+            Write-SkippedArtifact 'Registry' 'HKLM\SAM' 0 ("Sensitive hive not collected; policy decision={0}" -f $samScope.Decision)
+            Write-SkippedArtifact 'Registry' 'HKLM\SECURITY' 0 ("Sensitive hive not collected; policy decision={0}" -f $securityScope.Decision)
+        }
+
+        $rawHiveNames = @('SYSTEM', 'SOFTWARE', 'DEFAULT')
+        if ($collectCredentialHives) {
+            $rawHiveNames += @('SAM', 'SECURITY')
+        }
+        foreach ($rawHiveName in $rawHiveNames) {
+            $rawHiveMembers = @(
+                $rawHiveName,
+                "$rawHiveName.LOG1",
+                "$rawHiveName.LOG2",
+                "$rawHiveName.TM.blf",
+                "$rawHiveName.TMContainer00000000000000000001.regtrans-ms",
+                "$rawHiveName.TMContainer00000000000000000002.regtrans-ms"
+            )
+            [void](Copy-ForensicArtifactSet -SourceRoot $configRoot -DestinationRelativeRoot ("07_Registry\RawHiveSets\$rawHiveName") -Category 'Registry' -LogicalName ("Registry/$rawHiveName/raw-transactional-set") -MemberNames $rawHiveMembers -RequiredMemberNames @($rawHiveName) -Notes "$rawHiveName raw hive plus transaction-recovery files from one acquisition snapshot" -CategoryLimitBytes (750MB) -AffectsCompleteness $true -AnalyticalImpact "Offline replay of the $rawHiveName hive may be less complete without its transaction files")
         }
 
         $registryQueries = @(
@@ -6375,36 +8784,36 @@ IMPORTANT
 
         $userProfiles = @(Get-UserProfiles)
         Export-CsvArtifact '04_Accounts\user_profiles.csv' $userProfiles 'Accounts' 'Local profile path, SID, and loaded state'
-        foreach ($profile in $userProfiles) {
-            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($profile.SID)) { $profile.SID } else { Get-SafeFileName (Split-Path -Leaf $profile.LocalPath) }
+        foreach ($userProfile in $userProfiles) {
+            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($userProfile.SID)) { $userProfile.SID } else { Get-SafeFileName (Split-Path -Leaf $userProfile.LocalPath) }
             $profileLabel = Get-SafeFileName $profileLabel
 
-            $ntUserPath = Join-Path $profile.LocalPath 'NTUSER.DAT'
-            $usrClassPath = Join-Path $profile.LocalPath 'AppData\Local\Microsoft\Windows\UsrClass.dat'
+            $ntUserPath = Join-Path $userProfile.LocalPath 'NTUSER.DAT'
+            $usrClassPath = Join-Path $userProfile.LocalPath 'AppData\Local\Microsoft\Windows\UsrClass.dat'
             $ntUserSaved = $false
             $usrClassSaved = $false
-            if (-not [string]::IsNullOrWhiteSpace($profile.SID) -and $profile.Loaded) {
-                $profileHiveAffectsCompleteness = (-not [bool]$profile.Special)
+            if (-not [string]::IsNullOrWhiteSpace($userProfile.SID) -and $userProfile.Loaded) {
+                $profileHiveAffectsCompleteness = (-not [bool]$userProfile.Special)
                 $ntUserSaved = Save-RegistryHive `
-                    -Hive ("HKU\{0}" -f $profile.SID) `
+                    -Hive ("HKU\{0}" -f $userProfile.SID) `
                     -OutputName ("Users\{0}_NTUSER_loaded.hiv" -f $profileLabel) `
-                    -Notes ("Loaded user hive for $($profile.SID)") `
+                    -Notes ("Loaded user hive for $($userProfile.SID)") `
                     -SourceFilePath $ntUserPath `
                     -SourceFileRequired $false `
                     -AffectsCompleteness $profileHiveAffectsCompleteness
                 try {
-                    if (Test-Path -LiteralPath ("Registry::HKEY_USERS\{0}_Classes" -f $profile.SID)) {
+                    if (Test-Path -LiteralPath ("Registry::HKEY_USERS\{0}_Classes" -f $userProfile.SID)) {
                         $usrClassSaved = Save-RegistryHive `
-                            -Hive ("HKU\{0}_Classes" -f $profile.SID) `
+                            -Hive ("HKU\{0}_Classes" -f $userProfile.SID) `
                             -OutputName ("Users\{0}_UsrClass_loaded.hiv" -f $profileLabel) `
-                            -Notes ("Loaded user Classes hive for $($profile.SID)") `
+                            -Notes ("Loaded user Classes hive for $($userProfile.SID)") `
                             -SourceFilePath $usrClassPath `
                             -SourceFileRequired $false `
                             -AffectsCompleteness $profileHiveAffectsCompleteness
                     }
                 }
                 catch {
-                    Write-CollectionError 'Registry.UserClasses' $profile.SID $_
+                    Write-CollectionError 'Registry.UserClasses' $userProfile.SID $_
                 }
             }
 
@@ -6415,29 +8824,29 @@ IMPORTANT
                 [void](Copy-ForensicFile $usrClassPath ("07_Registry\Users\{0}_UsrClass_file.dat" -f $profileLabel) 'Registry' ("User Classes hive file for $profileLabel") (250MB))
             }
 
-            if (-not [string]::IsNullOrWhiteSpace($profile.SID) -and $profile.Loaded) {
+            if (-not [string]::IsNullOrWhiteSpace($userProfile.SID) -and $userProfile.Loaded) {
                 $userKeys = @(
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Run",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\RunOnce",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run",
-                    "HKU\$($profile.SID)\Software\Microsoft\Command Processor",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellExecuteHooks",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\ComDlg32",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2",
-                    "HKU\$($profile.SID)\Software\Microsoft\Terminal Server Client",
-                    "HKU\$($profile.SID)\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-                    "HKU\$($profile.SID)\Environment",
-                    "HKU\$($profile.SID)\Console",
-                    "HKU\$($profile.SID)\Software\Console",
-                    "HKU\$($profile.SID)\Software\Classes\mscfile\Shell\Open\Command",
-                    "HKU\$($profile.SID)\Software\Classes\ms-settings\Shell\Open\Command",
-                    "HKU\$($profile.SID)\Software\Classes\ms-settings\CurVer"
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\RunOnce",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Command Processor",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellExecuteHooks",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\ComDlg32",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Terminal Server Client",
+                    "HKU\$($userProfile.SID)\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                    "HKU\$($userProfile.SID)\Environment",
+                    "HKU\$($userProfile.SID)\Console",
+                    "HKU\$($userProfile.SID)\Software\Console",
+                    "HKU\$($userProfile.SID)\Software\Classes\mscfile\Shell\Open\Command",
+                    "HKU\$($userProfile.SID)\Software\Classes\ms-settings\Shell\Open\Command",
+                    "HKU\$($userProfile.SID)\Software\Classes\ms-settings\CurVer"
                 )
                 if ($script:CollectMessagingArtifacts) {
-                    $userKeys += "HKU\$($profile.SID)\Software\Tencent\WeChat"
+                    $userKeys += "HKU\$($userProfile.SID)\Software\Tencent\WeChat"
                 }
                 $userKeyIndex = 0
                 foreach ($userKey in $userKeys) {
@@ -6453,7 +8862,7 @@ IMPORTANT
         Copy-SelectedFilesFromTree (Join-Path $env:SystemRoot 'Prefetch') '08_ExecutionArtifacts\Prefetch' 'ExecutionArtifacts' @('.pf') @() 'Windows Prefetch execution artifact' 2 5000 $null $executionLimit
 
         $amcacheRoot = Join-Path $env:SystemRoot 'AppCompat\Programs'
-        Copy-SelectedFilesFromTree $amcacheRoot '08_ExecutionArtifacts\Amcache' 'ExecutionArtifacts' @('.hve', '.log') @('Amcache.hve') 'Amcache registry hive and transaction logs' 2 100 $null (512MB)
+        [void](Copy-ForensicArtifactSet -SourceRoot $amcacheRoot -DestinationRelativeRoot '08_ExecutionArtifacts\Amcache' -Category 'ExecutionArtifacts' -LogicalName 'Amcache/registry-set' -MemberNames @('Amcache.hve', 'Amcache.hve.LOG1', 'Amcache.hve.LOG2', 'Amcache.hve.TM.blf', 'Amcache.hve.TMContainer00000000000000000001.regtrans-ms', 'Amcache.hve.TMContainer00000000000000000002.regtrans-ms') -RequiredMemberNames @('Amcache.hve') -Notes 'Amcache registry hive and transaction-recovery files' -CategoryLimitBytes (512MB) -AffectsCompleteness $true -AnalyticalImpact 'Program inventory and execution-reference evidence may be unavailable or unreplayable')
 
         $pcaRoot = Join-Path $env:SystemRoot 'AppCompat\pca'
         Write-DirectoryInventory $pcaRoot '08_ExecutionArtifacts\PCA\inventory.tsv' 4 10000 $null 'ExecutionArtifacts'
@@ -6461,11 +8870,30 @@ IMPORTANT
 
         $sruRoot = Join-Path $env:SystemRoot 'System32\sru'
         Write-DirectoryInventory $sruRoot '08_ExecutionArtifacts\SRUM\inventory.tsv' 3 2000 $null 'ExecutionArtifacts'
-        Copy-SelectedFilesFromTree $sruRoot '08_ExecutionArtifacts\SRUM' 'ExecutionArtifacts' @('.dat', '.log', '.jrs', '.chk') @('SRUDB.dat') 'SRUM database and recovery files' 3 100 $null (512MB)
+        $sruMembers = @('SRUDB.dat')
+        if (Test-Path -LiteralPath $sruRoot -PathType Container) {
+            $sruMembers += @(
+                Get-ChildItem -LiteralPath $sruRoot -File -Force -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -ne 'SRUDB.dat' -and $_.Extension.ToLowerInvariant() -in @('.log', '.jrs', '.chk', '.jtx') } |
+                    Sort-Object Name |
+                    Select-Object -ExpandProperty Name
+            )
+        }
+        [void](Copy-ForensicArtifactSet -SourceRoot $sruRoot -DestinationRelativeRoot '08_ExecutionArtifacts\SRUM' -Category 'ExecutionArtifacts' -LogicalName 'SRUM/database-set' -MemberNames @($sruMembers | Select-Object -Unique) -RequiredMemberNames @('SRUDB.dat') -Notes 'SRUM ESE database and recovery files' -CategoryLimitBytes (512MB) -AffectsCompleteness $true -AnalyticalImpact 'Per-application network and resource usage history may be unavailable or transactionally inconsistent')
 
         $bitsRoot = Join-Path $env:ProgramData 'Microsoft\Network\Downloader'
         Write-DirectoryInventory $bitsRoot '08_ExecutionArtifacts\BITS\inventory.tsv' 3 2000 $null 'ExecutionArtifacts'
-        Copy-SelectedFilesFromTree $bitsRoot '08_ExecutionArtifacts\BITS' 'ExecutionArtifacts' @('.dat', '.db', '.log') @() 'BITS local database artifact' 3 100 $null (512MB)
+        $bitsMembers = @()
+        if (Test-Path -LiteralPath $bitsRoot -PathType Container) {
+            $bitsMembers = @(
+                Get-ChildItem -LiteralPath $bitsRoot -File -Force -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Extension.ToLowerInvariant() -in @('.dat', '.db', '.log', '.jrs', '.chk', '.jtx') } |
+                    Sort-Object Name |
+                    Select-Object -ExpandProperty Name
+            )
+        }
+        $bitsRequiredMember = if ('qmgr.db' -in $bitsMembers) { 'qmgr.db' } elseif ('qmgr0.dat' -in $bitsMembers) { 'qmgr0.dat' } elseif ('qmgr1.dat' -in $bitsMembers) { 'qmgr1.dat' } else { 'qmgr.db' }
+        [void](Copy-ForensicArtifactSet -SourceRoot $bitsRoot -DestinationRelativeRoot '08_ExecutionArtifacts\BITS' -Category 'ExecutionArtifacts' -LogicalName 'BITS/database-set' -MemberNames @(@($bitsMembers) + @($bitsRequiredMember) | Select-Object -Unique) -RequiredMemberNames @($bitsRequiredMember) -Notes 'BITS local database and recovery files' -CategoryLimitBytes (512MB) -AffectsCompleteness $true -AnalyticalImpact 'Background transfer jobs and delivery provenance may be unavailable or transactionally inconsistent')
 
         foreach ($setupApiFile in @(
             (Join-Path $env:SystemRoot 'INF\setupapi.dev.log'),
@@ -6483,26 +8911,46 @@ IMPORTANT
                 Sort-Object @{ Expression = { if ($_.Loaded) { 0 } else { 1 } } },
                     @{ Expression = { [string]$_.LocalPath } }
         )
-        foreach ($profile in $orderedUserProfiles) {
-            if ($profile.Special) {
+        foreach ($userProfile in $orderedUserProfiles) {
+            if ($userProfile.Special) {
                 continue
             }
-            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($profile.SID)) { Get-SafeFileName $profile.SID } else { Get-SafeFileName (Split-Path -Leaf $profile.LocalPath) }
+            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($userProfile.SID)) { Get-SafeFileName $userProfile.SID } else { Get-SafeFileName (Split-Path -Leaf $userProfile.LocalPath) }
 
-            $recentRoot = Join-Path $profile.LocalPath 'AppData\Roaming\Microsoft\Windows\Recent'
+            $recentRoot = Join-Path $userProfile.LocalPath 'AppData\Roaming\Microsoft\Windows\Recent'
             Copy-SelectedFilesFromTree $recentRoot ("08_ExecutionArtifacts\Users\{0}\Recent" -f $profileLabel) 'ExecutionArtifacts' @('.lnk') @() 'Recent shortcut artifact; copied but never resolved on the target' 2 3000 $null (150MB)
             Copy-SelectedFilesFromTree (Join-Path $recentRoot 'AutomaticDestinations') ("08_ExecutionArtifacts\Users\{0}\JumpLists\AutomaticDestinations" -f $profileLabel) 'ExecutionArtifacts' @('.automaticDestinations-ms') @() 'Automatic Jump List artifact' 2 3000 $null (150MB)
             Copy-SelectedFilesFromTree (Join-Path $recentRoot 'CustomDestinations') ("08_ExecutionArtifacts\Users\{0}\JumpLists\CustomDestinations" -f $profileLabel) 'ExecutionArtifacts' @('.customDestinations-ms') @() 'Custom Jump List artifact' 2 3000 $null (150MB)
 
-            $psHistory = Join-Path $profile.LocalPath 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
+            $psHistory = Join-Path $userProfile.LocalPath 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
             [void](Copy-ForensicFile $psHistory ("08_ExecutionArtifacts\Users\{0}\PowerShell\ConsoleHost_history.txt" -f $profileLabel) 'ExecutionArtifacts' 'PowerShell command history' (50MB))
 
-            $activitiesRoot = Join-Path $profile.LocalPath 'AppData\Local\ConnectedDevicesPlatform'
-            Copy-SelectedFilesFromTree $activitiesRoot ("08_ExecutionArtifacts\Users\{0}\ActivitiesCache" -f $profileLabel) 'ExecutionArtifacts' @('.db', '.wal', '.shm') @('ActivitiesCache.db') 'Windows Timeline / ActivitiesCache artifact' 4 200 $null (512MB)
+            $activitiesRoot = Join-Path $userProfile.LocalPath 'AppData\Local\ConnectedDevicesPlatform'
+            if (Test-Path -LiteralPath $activitiesRoot -PathType Container) {
+                $activityDatabases = @(
+                    Get-BoundedFileList $activitiesRoot 4 1000 1000 $null |
+                        Where-Object { $_.Name -eq 'ActivitiesCache.db' } |
+                        Sort-Object FullName
+                )
+                $activityIndex = 0
+                foreach ($activityDatabase in $activityDatabases) {
+                    $activityIndex++
+                    [void](Copy-ForensicArtifactSet -SourceRoot $activityDatabase.DirectoryName -DestinationRelativeRoot ("08_ExecutionArtifacts\Users\{0}\ActivitiesCache\set_{1:D3}" -f $profileLabel, $activityIndex) -Category 'ExecutionArtifacts' -LogicalName ("ActivitiesCache/$profileLabel/$activityIndex") -MemberNames @('ActivitiesCache.db', 'ActivitiesCache.db-wal', 'ActivitiesCache.db-shm', 'ActivitiesCache.db-journal') -RequiredMemberNames @('ActivitiesCache.db') -Notes 'Windows Timeline / ActivitiesCache database and recovery sidecars' -CategoryLimitBytes (512MB) -AffectsCompleteness $false -AnalyticalImpact 'User activity timeline context may be unavailable or transactionally inconsistent')
+                }
+            }
 
-            if ($IncludeSensitiveMessagingData) {
-                $wpnRoot = Join-Path $profile.LocalPath 'AppData\Local\Microsoft\Windows\Notifications'
-                Copy-SelectedFilesFromTree $wpnRoot ("08_ExecutionArtifacts\Users\{0}\Notifications" -f $profileLabel) 'ExecutionArtifacts' @('.db', '.wal', '.shm') @('wpndatabase.db') 'Optional sensitive Windows notification database' 3 100 $null (512MB)
+            $notificationPrefix = "08_ExecutionArtifacts/Users/$profileLabel/Notifications"
+            $notificationScope = Register-SensitiveScopeRequest `
+                -DataClass 'NotificationContent' `
+                -UserSid $(if ([string]::IsNullOrWhiteSpace([string]$userProfile.SID)) { 'UNKNOWN' } else { [string]$userProfile.SID }) `
+                -Application 'WindowsNotifications' `
+                -Requested ([bool]$IncludeSensitiveMessagingData) `
+                -RequestedLookbackDays $LookbackDays `
+                -DestinationPrefix $notificationPrefix
+            if ($notificationScope.Allowed) {
+                $wpnRoot = Join-Path $userProfile.LocalPath 'AppData\Local\Microsoft\Windows\Notifications'
+                $notificationCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$notificationScope.EffectiveLookbackDays)
+                Copy-SelectedFilesFromTree $wpnRoot ("08_ExecutionArtifacts\Users\{0}\Notifications" -f $profileLabel) 'ExecutionArtifacts' @('.db', '.wal', '.shm') @('wpndatabase.db') 'Optional sensitive Windows notification database' 3 100 $notificationCutoffUtc (512MB)
             }
         }
 
@@ -6545,13 +8993,14 @@ IMPORTANT
                 Sort-Object @{ Expression = { if ($_.Loaded) { 0 } else { 1 } } },
                     @{ Expression = { [string]$_.LocalPath } }
         )
-        foreach ($profile in $orderedUserProfiles) {
-            if ($profile.Special) {
+        foreach ($userProfile in $orderedUserProfiles) {
+            if ($userProfile.Special) {
                 continue
             }
-            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($profile.SID)) { Get-SafeFileName $profile.SID } else { Get-SafeFileName (Split-Path -Leaf $profile.LocalPath) }
-            $localAppData = Join-Path $profile.LocalPath 'AppData\Local'
-            $roamingAppData = Join-Path $profile.LocalPath 'AppData\Roaming'
+            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($userProfile.SID)) { Get-SafeFileName $userProfile.SID } else { Get-SafeFileName (Split-Path -Leaf $userProfile.LocalPath) }
+            $localAppData = Join-Path $userProfile.LocalPath 'AppData\Local'
+            $roamingAppData = Join-Path $userProfile.LocalPath 'AppData\Roaming'
+            $browserUserSid = if ([string]::IsNullOrWhiteSpace([string]$userProfile.SID)) { 'UNKNOWN' } else { [string]$userProfile.SID }
 
             $chromiumRoots = @(
                 [PSCustomObject]@{ Name = 'Chrome'; Path = (Join-Path $localAppData 'Google\Chrome\User Data') },
@@ -6563,11 +9012,15 @@ IMPORTANT
                 [PSCustomObject]@{ Name = 'QQBrowser'; Path = (Join-Path $localAppData 'Tencent\QQBrowser\User Data') }
             )
             foreach ($browser in $chromiumRoots) {
+                $browserDestination = "09_Browsers\Users\$profileLabel\$($browser.Name)"
+                $browserScope = Register-SensitiveScopeRequest -DataClass 'BrowserNavigation' -UserSid $browserUserSid -Application ([string]$browser.Name) -Requested $true -RequestedLookbackDays $LookbackDays -DestinationPrefix ($browserDestination.Replace('\', '/'))
+                if (-not $browserScope.Allowed) {
+                    continue
+                }
                 if ((-not (Test-LocalEvidencePath $browser.Path)) -or
                     (-not (Test-Path -LiteralPath $browser.Path -PathType Container))) {
                     continue
                 }
-                $browserDestination = "09_Browsers\Users\$profileLabel\$($browser.Name)"
                 Write-DirectoryInventory $browser.Path (Join-Path $browserDestination 'root_inventory.tsv') 2 10000 $null 'Browsers'
                 foreach ($rootArtifactName in @('Local State', 'Last Version', 'First Run')) {
                     [void](Copy-ForensicFile `
@@ -6589,8 +9042,20 @@ IMPORTANT
                 )
                 foreach ($browserProfile in $profileDirectories) {
                     $browserProfileName = Get-SafeFileName $browserProfile.Name
+                    $historyPrimaryPath = Join-Path $browserProfile.FullName 'History'
+                    $browserCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$browserScope.EffectiveLookbackDays)
+                    if ((Test-Path -LiteralPath $historyPrimaryPath -PathType Leaf) -and
+                        ((Get-Item -LiteralPath $historyPrimaryPath -Force).LastWriteTimeUtc -lt $browserCutoffUtc)) {
+                        Write-SkippedArtifact 'Browsers' $historyPrimaryPath 0 ("History container last-write time is outside sensitive-data policy lookback of {0} days" -f $browserScope.EffectiveLookbackDays)
+                        continue
+                    }
+                    $historyArtifactSet = Copy-ForensicArtifactSet -SourceRoot $browserProfile.FullName -DestinationRelativeRoot (Join-Path $browserDestination $browserProfileName) -Category 'Browsers' -LogicalName ("$($browser.Name)/$profileLabel/$browserProfileName/History") -MemberNames @('History', 'History-journal', 'History-wal', 'History-shm') -RequiredMemberNames @('History') -Notes ("$($browser.Name) History database and recovery sidecars") -CategoryLimitBytes (500MB) -AffectsCompleteness $true -AnalyticalImpact 'Download URL, referrer, and navigation history for this browser profile may be unavailable'
+                    $historySourceId = Get-WinIRStableId 'source' ('browser-history|{0}' -f (Join-Path $browserProfile.FullName 'History')) 24
+                    if (-not $script:BrowserHistorySourceIds.Contains($historySourceId)) {
+                        $script:BrowserHistorySourceIds.Add($historySourceId)
+                    }
+                    [void](Register-SourceCoverage -SourceId $historySourceId -CollectorId 'Browsers' -State $historyArtifactSet.State -Target (Join-Path $browserProfile.FullName 'History') -Required:$true -Discovered $historyArtifactSet.Discovered -Attempted $historyArtifactSet.Attempted -Collected $historyArtifactSet.Collected -Bytes $historyArtifactSet.Bytes -SnapshotId $historyArtifactSet.SnapshotId -ConsistencyMode $historyArtifactSet.ConsistencyMode -Message ((@($historyArtifactSet.Errors) + @($historyArtifactSet.MissingMembers)) -join ';') -AnalyticalImpact 'Download URL, referrer, and navigation history for this browser profile may be unavailable')
                     $artifactNames = @(
-                        'History', 'History-journal', 'History-wal', 'History-shm',
                         'Archived History', 'Visited Links', 'Top Sites',
                         'Top Sites-journal', 'Favicons', 'Favicons-journal',
                         'Preferences', 'Secure Preferences', 'Bookmarks',
@@ -6606,26 +9071,169 @@ IMPORTANT
             }
 
             $firefoxRoot = Join-Path $roamingAppData 'Mozilla\Firefox\Profiles'
-            if ((Test-LocalEvidencePath $firefoxRoot) -and
+            $firefoxDestinationPrefix = "09_Browsers/Users/$profileLabel/Firefox"
+            $firefoxScope = Register-SensitiveScopeRequest -DataClass 'BrowserNavigation' -UserSid $browserUserSid -Application 'Firefox' -Requested $true -RequestedLookbackDays $LookbackDays -DestinationPrefix $firefoxDestinationPrefix
+            if ($firefoxScope.Allowed -and (Test-LocalEvidencePath $firefoxRoot) -and
                 (Test-Path -LiteralPath $firefoxRoot -PathType Container)) {
                 foreach ($firefoxProfile in (Get-ChildItem -LiteralPath $firefoxRoot -Directory -Force -ErrorAction SilentlyContinue)) {
                     $firefoxDestination = "09_Browsers\Users\$profileLabel\Firefox\$(Get-SafeFileName $firefoxProfile.Name)"
+                    $placesPrimaryPath = Join-Path $firefoxProfile.FullName 'places.sqlite'
+                    $firefoxCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$firefoxScope.EffectiveLookbackDays)
+                    if ((Test-Path -LiteralPath $placesPrimaryPath -PathType Leaf) -and
+                        ((Get-Item -LiteralPath $placesPrimaryPath -Force).LastWriteTimeUtc -lt $firefoxCutoffUtc)) {
+                        Write-SkippedArtifact 'Browsers' $placesPrimaryPath 0 ("Places container last-write time is outside sensitive-data policy lookback of {0} days" -f $firefoxScope.EffectiveLookbackDays)
+                        continue
+                    }
+                    $placesArtifactSet = Copy-ForensicArtifactSet -SourceRoot $firefoxProfile.FullName -DestinationRelativeRoot $firefoxDestination -Category 'Browsers' -LogicalName ("Firefox/$profileLabel/$($firefoxProfile.Name)/places") -MemberNames @('places.sqlite', 'places.sqlite-wal', 'places.sqlite-shm', 'places.sqlite-journal') -RequiredMemberNames @('places.sqlite') -Notes 'Firefox places database and recovery sidecars' -CategoryLimitBytes (500MB) -AffectsCompleteness $true -AnalyticalImpact 'Firefox navigation and download history for this profile may be unavailable'
+                    $historySourceId = Get-WinIRStableId 'source' ('browser-history|{0}' -f (Join-Path $firefoxProfile.FullName 'places.sqlite')) 24
+                    if (-not $script:BrowserHistorySourceIds.Contains($historySourceId)) {
+                        $script:BrowserHistorySourceIds.Add($historySourceId)
+                    }
+                    [void](Register-SourceCoverage -SourceId $historySourceId -CollectorId 'Browsers' -State $placesArtifactSet.State -Target (Join-Path $firefoxProfile.FullName 'places.sqlite') -Required:$true -Discovered $placesArtifactSet.Discovered -Attempted $placesArtifactSet.Attempted -Collected $placesArtifactSet.Collected -Bytes $placesArtifactSet.Bytes -SnapshotId $placesArtifactSet.SnapshotId -ConsistencyMode $placesArtifactSet.ConsistencyMode -Message ((@($placesArtifactSet.Errors) + @($placesArtifactSet.MissingMembers)) -join ';') -AnalyticalImpact 'Firefox navigation and download history for this profile may be unavailable')
                     foreach ($artifactName in @(
-                        'places.sqlite', 'places.sqlite-wal', 'places.sqlite-shm',
                         'sessionstore.jsonlz4', 'extensions.json', 'addons.json',
                         'prefs.js', 'handlers.json'
                     )) {
-                        [void](Copy-ForensicFile (Join-Path $firefoxProfile.FullName $artifactName) (Join-Path $firefoxDestination $artifactName) 'Browsers' 'Firefox profile artifact' (250MB))
+                        $artifactPath = Join-Path $firefoxProfile.FullName $artifactName
+                        [void](Copy-ForensicFile $artifactPath (Join-Path $firefoxDestination $artifactName) 'Browsers' 'Firefox profile artifact' (250MB))
                     }
                     Copy-SelectedFilesFromTree (Join-Path $firefoxProfile.FullName 'sessionstore-backups') (Join-Path $firefoxDestination 'sessionstore-backups') 'Browsers' @('.jsonlz4') @() 'Firefox session recovery artifact' 2 100 $null (100MB)
                 }
             }
 
             $webCacheRoot = Join-Path $localAppData 'Microsoft\Windows\WebCache'
-            Write-DirectoryInventory $webCacheRoot ("09_Browsers\Users\{0}\IE_EdgeLegacy_WebCache_inventory.tsv" -f $profileLabel) 2 500 $null 'Browsers'
-            Copy-SelectedFilesFromTree $webCacheRoot ("09_Browsers\Users\{0}\IE_EdgeLegacy_WebCache" -f $profileLabel) 'Browsers' @('.dat', '.log', '.jrs', '.chk') @('WebCacheV01.dat') 'IE/legacy Edge WebCache artifact' 2 100 $null (512MB)
+            $webCacheDestination = "09_Browsers\Users\$profileLabel\IE_EdgeLegacy_WebCache"
+            $webCacheScope = Register-SensitiveScopeRequest -DataClass 'BrowserNavigation' -UserSid $browserUserSid -Application 'WebCache' -Requested $true -RequestedLookbackDays $LookbackDays -DestinationPrefix ($webCacheDestination.Replace('\', '/'))
+            if ($webCacheScope.Allowed) {
+                $webCacheCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$webCacheScope.EffectiveLookbackDays)
+                Write-DirectoryInventory $webCacheRoot ("09_Browsers\Users\{0}\IE_EdgeLegacy_WebCache_inventory.tsv" -f $profileLabel) 2 500 $null 'Browsers'
+                Copy-SelectedFilesFromTree $webCacheRoot $webCacheDestination 'Browsers' @('.dat', '.log', '.jrs', '.chk') @('WebCacheV01.dat') 'IE/legacy Edge WebCache artifact' 2 100 $webCacheCutoffUtc (512MB)
+            }
         }
     }
+
+    Invoke-CollectionStage 'Extended platform evidence' {
+        $extendedRegistryQueries = @(
+            [PSCustomObject]@{ Id = 'ifeo'; Key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options' },
+            [PSCustomObject]@{ Id = 'silent-process-exit'; Key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit' },
+            [PSCustomObject]@{ Id = 'appcertdlls'; Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls' },
+            [PSCustomObject]@{ Id = 'appinit'; Key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows' },
+            [PSCustomObject]@{ Id = 'lsa'; Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' },
+            [PSCustomObject]@{ Id = 'print-monitors'; Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors' },
+            [PSCustomObject]@{ Id = 'print-providers'; Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Providers' },
+            [PSCustomObject]@{ Id = 'winsock-catalog'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters' },
+            [PSCustomObject]@{ Id = 'winrm'; Key = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN' },
+            [PSCustomObject]@{ Id = 'rdp-server'; Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server' }
+        )
+        foreach ($registryQuery in $extendedRegistryQueries) {
+            Invoke-NativeTextCapture $script:RegExe @('query', $registryQuery.Key, '/s') ("05_Persistence\Extended\{0}.txt" -f $registryQuery.Id) 'Persistence' 90 ("Read-only extended persistence/remote-management surface: {0}" -f $registryQuery.Key)
+        }
+        foreach ($browserPolicyQuery in @(
+            [PSCustomObject]@{ Id = 'chrome-policy'; Key = 'HKLM\SOFTWARE\Policies\Google\Chrome' },
+            [PSCustomObject]@{ Id = 'edge-policy'; Key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge' },
+            [PSCustomObject]@{ Id = 'firefox-policy'; Key = 'HKLM\SOFTWARE\Policies\Mozilla\Firefox' }
+        )) {
+            Invoke-NativeTextCapture $script:RegExe @('query', $browserPolicyQuery.Key, '/s') ("09_Browsers\ExtensionCode\Policies\{0}.txt" -f $browserPolicyQuery.Id) 'Browsers' 60 ("Machine browser extension/configuration policy: {0}" -f $browserPolicyQuery.Key)
+        }
+        $extendedPersistenceFiles = @(Get-ChildItem -LiteralPath (Get-StagingDestination '05_Persistence\Extended') -File -ErrorAction SilentlyContinue)
+        [void](Register-SourceCoverage -SourceId 'persistence.extended-surfaces' -CollectorId 'platform.extended' -State $(if ($extendedPersistenceFiles.Count -gt 0) { 'Collected' } else { 'Unavailable' }) -Target 'IFEO/AppCert/LSA/Print/Winsock/WinRM/RDP registry surfaces' -Required:$false -Discovered $extendedRegistryQueries.Count -Attempted $extendedRegistryQueries.Count -Collected $extendedPersistenceFiles.Count -ConsistencyMode 'NativeRegistryQuery')
+
+        $wslExe = Join-Path $script:System32Path 'wsl.exe'
+        $wslState = 'NotApplicable'
+        $wslMessage = 'WSL executable and current-user distribution registry were not detected.'
+        $wslRegistryKey = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss'
+        if ((Test-Path -LiteralPath $wslExe -PathType Leaf) -or (Test-Path -LiteralPath 'Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Lxss')) {
+            $wslState = 'Collected'
+            $wslMessage = 'Read-only WSL status/list and distribution registration were requested; no distribution was started and no virtual disk was copied.'
+            if (Test-Path -LiteralPath $wslExe -PathType Leaf) {
+                Invoke-NativeTextCapture $wslExe @('--status') '02_System\ExtendedPlatform\WSL\status.txt' 'System' 30 'Read-only WSL platform status; does not start a distribution'
+                Invoke-NativeTextCapture $wslExe @('--list', '--verbose') '02_System\ExtendedPlatform\WSL\distributions.txt' 'System' 30 'Read-only WSL distribution registration; does not start a distribution'
+            }
+            Invoke-NativeTextCapture $script:RegExe @('query', $wslRegistryKey, '/s') '02_System\ExtendedPlatform\WSL\distribution_registry.txt' 'System' 60 'Current-user WSL distribution registration; no ext4.vhdx content copied'
+        }
+        [void](Register-SourceCoverage -SourceId 'platform.wsl' -CollectorId 'platform.extended' -State $wslState -Target 'WSL registration and platform status' -Required:$false -Discovered $(if ($wslState -eq 'Collected') { 1 } else { 0 }) -Attempted $(if ($wslState -eq 'Collected') { 1 } else { 0 }) -Collected $(if ($wslState -eq 'Collected') { 1 } else { 0 }) -ConsistencyMode 'ReadOnlyPlatformInventory' -Message $wslMessage)
+
+        $containerRows = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($containerServiceName in @('docker', 'containerd', 'hns', 'vmcompute')) {
+            $containerService = Get-Service -Name $containerServiceName -ErrorAction SilentlyContinue
+            if ($null -ne $containerService) {
+                $containerRows.Add([PSCustomObject]@{
+                    Kind = 'Service'
+                    Name = $containerService.Name
+                    State = $containerService.Status
+                    StartType = $containerService.StartType
+                    Path = ''
+                })
+            }
+        }
+        $containerRootIndex = 0
+        foreach ($containerRoot in @(
+            (Join-Path $env:ProgramData 'Docker'),
+            (Join-Path $env:ProgramData 'containerd'),
+            (Join-Path $env:ProgramData 'Microsoft\Windows\Containers')
+        )) {
+            if (-not (Test-LocalEvidencePath $containerRoot) -or (-not (Test-Path -LiteralPath $containerRoot -PathType Container))) { continue }
+            $containerRootIndex++
+            $containerRows.Add([PSCustomObject]@{ Kind = 'Root'; Name = Split-Path -Leaf $containerRoot; State = 'Present'; StartType = ''; Path = $containerRoot })
+            Write-DirectoryInventory $containerRoot ("02_System\ExtendedPlatform\Containers\root_{0:D2}_inventory.tsv" -f $containerRootIndex) 4 10000 $null 'System'
+        }
+        Export-CsvArtifact '02_System\ExtendedPlatform\Containers\runtime_inventory.csv' $containerRows.ToArray() 'System' 'Container runtime services and bounded metadata-only storage-root inventory'
+        $containerState = if ($containerRows.Count -gt 0) { 'Collected' } else { 'NotApplicable' }
+        [void](Register-SourceCoverage -SourceId 'platform.containers' -CollectorId 'platform.extended' -State $containerState -Target 'Docker/containerd/Windows container registrations' -Required:$false -Discovered $containerRows.Count -Attempted $containerRows.Count -Collected $containerRows.Count -ConsistencyMode 'MetadataOnlyNoRuntimeExecution' -Message 'Container payload layers and third-party runtime commands were not executed or copied.')
+
+        $extensionRootCount = 0
+        $developerRootCount = 0
+        foreach ($userProfile in @(Get-UserProfiles)) {
+            if ($userProfile.Special) { continue }
+            $profileLabel = if (-not [string]::IsNullOrWhiteSpace([string]$userProfile.SID)) { Get-SafeFileName $userProfile.SID } else { Get-SafeFileName (Split-Path -Leaf $userProfile.LocalPath) }
+            $extensionUserSid = if ([string]::IsNullOrWhiteSpace([string]$userProfile.SID)) { 'UNKNOWN' } else { [string]$userProfile.SID }
+            foreach ($browserRoot in @(
+                [PSCustomObject]@{ Name = 'Chrome'; Path = Join-Path $userProfile.LocalPath 'AppData\Local\Google\Chrome\User Data' },
+                [PSCustomObject]@{ Name = 'Edge'; Path = Join-Path $userProfile.LocalPath 'AppData\Local\Microsoft\Edge\User Data' },
+                [PSCustomObject]@{ Name = 'Brave'; Path = Join-Path $userProfile.LocalPath 'AppData\Local\BraveSoftware\Brave-Browser\User Data' }
+            )) {
+                if (-not (Test-LocalEvidencePath $browserRoot.Path) -or (-not (Test-Path -LiteralPath $browserRoot.Path -PathType Container))) { continue }
+                $extensionDestination = "09_Browsers/ExtensionCode/Users/$profileLabel/$($browserRoot.Name)"
+                $extensionScope = Register-SensitiveScopeRequest -DataClass 'BrowserExtensionCode' -UserSid $extensionUserSid -Application ([string]$browserRoot.Name) -Requested $true -RequestedLookbackDays $LookbackDays -DestinationPrefix $extensionDestination
+                if (-not $extensionScope.Allowed) { continue }
+                $extensionCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$extensionScope.EffectiveLookbackDays)
+                foreach ($browserProfile in @(Get-ChildItem -LiteralPath $browserRoot.Path -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' })) {
+                    $extensionRoot = Join-Path $browserProfile.FullName 'Extensions'
+                    if (-not (Test-LocalEvidencePath $extensionRoot) -or (-not (Test-Path -LiteralPath $extensionRoot -PathType Container))) { continue }
+                    $extensionRootCount++
+                    Copy-SelectedFilesFromTree $extensionRoot ("09_Browsers\ExtensionCode\Users\$profileLabel\$($browserRoot.Name)\$(Get-SafeFileName $browserProfile.Name)") 'Browsers' @('.json', '.js', '.html', '.htm', '.css', '.wasm') @() 'Browser extension code/configuration; active content is renamed to .evidence' 7 5000 $extensionCutoffUtc (300MB) -AffectsCompleteness:$false
+                }
+            }
+            $firefoxExtensions = Join-Path $userProfile.LocalPath 'AppData\Roaming\Mozilla\Firefox\Profiles'
+            if ((Test-LocalEvidencePath $firefoxExtensions) -and (Test-Path -LiteralPath $firefoxExtensions -PathType Container)) {
+                $firefoxScope = Register-SensitiveScopeRequest -DataClass 'BrowserExtensionCode' -UserSid $extensionUserSid -Application 'Firefox' -Requested $true -RequestedLookbackDays $LookbackDays -DestinationPrefix "09_Browsers/ExtensionCode/Users/$profileLabel/Firefox"
+                if ($firefoxScope.Allowed) {
+                    $extensionRootCount++
+                    $firefoxExtensionCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$firefoxScope.EffectiveLookbackDays)
+                    Copy-SelectedFilesFromTree $firefoxExtensions ("09_Browsers\ExtensionCode\Users\$profileLabel\Firefox") 'Browsers' @('.xpi', '.json', '.js') @('extensions.json', 'addons.json') 'Firefox extension packages/code/configuration' 4 5000 $firefoxExtensionCutoffUtc (300MB) -AffectsCompleteness:$false
+                }
+            }
+            $developerRootIndex = 0
+            foreach ($developerRoot in @(
+                (Join-Path $userProfile.LocalPath '.ssh'),
+                (Join-Path $userProfile.LocalPath '.aws'),
+                (Join-Path $userProfile.LocalPath '.azure'),
+                (Join-Path $userProfile.LocalPath '.kube'),
+                (Join-Path $userProfile.LocalPath '.docker'),
+                (Join-Path $userProfile.LocalPath 'AppData\Roaming\Code\User'),
+                (Join-Path $userProfile.LocalPath 'AppData\Local\Microsoft\OneDrive')
+            )) {
+                if (-not (Test-LocalEvidencePath $developerRoot) -or (-not (Test-Path -LiteralPath $developerRoot -PathType Container))) { continue }
+                $developerRootIndex++
+                $developerRootCount++
+                Write-DirectoryInventory $developerRoot ("02_System\ExtendedPlatform\UserMetadata\{0}\root_{1:D2}_inventory.tsv" -f $profileLabel, $developerRootIndex) 3 5000 $null 'System'
+            }
+        }
+        $browserExtensionState = if ($extensionRootCount -gt 0) { 'Collected' } else { 'NotApplicable' }
+        [void](Register-SourceCoverage -SourceId 'browser.extension-code' -CollectorId 'platform.extended' -State $browserExtensionState -Target 'Chromium and Firefox extension code/configuration' -Required:$false -Discovered $extensionRootCount -Attempted $extensionRootCount -Collected $extensionRootCount -ConsistencyMode 'BoundedSelectedFiles/ActiveContentRenamed' -Message 'Extension files are raw evidence and are never previewed or executed by WinIR.')
+        $developerMetadataState = if ($developerRootCount -gt 0) { 'Collected' } else { 'NotApplicable' }
+        [void](Register-SourceCoverage -SourceId 'platform.cloud-developer-metadata' -CollectorId 'platform.extended' -State $developerMetadataState -Target 'SSH/cloud/Kubernetes/Docker/VS Code/OneDrive metadata roots' -Required:$false -Discovered $developerRootCount -Attempted $developerRootCount -Collected $developerRootCount -ConsistencyMode 'MetadataInventoryOnly' -Message 'Credential contents, private keys, cloud APIs, and synchronized user content were not accessed.')
+    } $false
 
     Invoke-CollectionStage 'Windows Defender and security-product evidence' {
         Invoke-DefenderEvidenceCollection
@@ -6643,7 +9251,6 @@ IMPORTANT
             Write-SkippedArtifact 'Communications' 'Messaging-client roots' 0 'Optional messaging artifact collection was not requested'
             return
         }
-        $cutoffUtc = [DateTime]::UtcNow.AddDays(-1 * $LookbackDays)
         $communicationPlans = New-Object 'System.Collections.Generic.List[object]'
         $messageCandidateExtensions = @(
             '.exe', '.dll', '.sys', '.scr', '.com', '.cpl', '.msi', '.msp',
@@ -6668,14 +9275,25 @@ IMPORTANT
         $feishuChineseName = ([string][char]0x98DE) + ([string][char]0x4E66)
 
         $userProfiles = @(Get-UserProfiles)
-        foreach ($profile in $userProfiles) {
-            if ($profile.Special) {
+        foreach ($userProfile in $userProfiles) {
+            if ($userProfile.Special) {
                 continue
             }
-            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($profile.SID)) { Get-SafeFileName $profile.SID } else { Get-SafeFileName (Split-Path -Leaf $profile.LocalPath) }
-            $localAppData = Join-Path $profile.LocalPath 'AppData\Local'
-            $roamingAppData = Join-Path $profile.LocalPath 'AppData\Roaming'
-            $documents = Join-Path $profile.LocalPath 'Documents'
+            $profileLabel = if (-not [string]::IsNullOrWhiteSpace($userProfile.SID)) { Get-SafeFileName $userProfile.SID } else { Get-SafeFileName (Split-Path -Leaf $userProfile.LocalPath) }
+            $localAppData = Join-Path $userProfile.LocalPath 'AppData\Local'
+            $roamingAppData = Join-Path $userProfile.LocalPath 'AppData\Roaming'
+            $documents = Join-Path $userProfile.LocalPath 'Documents'
+            $communicationUserSid = if ([string]::IsNullOrWhiteSpace([string]$userProfile.SID)) { 'UNKNOWN' } else { [string]$userProfile.SID }
+            $metadataScopeByApp = @{}
+            $contentScopeByApp = @{}
+            foreach ($communicationApplication in @(
+                'Feishu_Lark', 'WeChat', 'WeChatFiles',
+                'xwechat_files', 'WeChatCustomPath'
+            )) {
+                $scopeDestinationPrefix = "10_Communications/Users/$profileLabel/$communicationApplication"
+                $metadataScopeByApp[$communicationApplication] = Register-SensitiveScopeRequest -DataClass 'CommunicationMetadata' -UserSid $communicationUserSid -Application $communicationApplication -Requested ([bool]$script:CollectMessagingArtifacts) -RequestedLookbackDays $LookbackDays -DestinationPrefix $scopeDestinationPrefix
+                $contentScopeByApp[$communicationApplication] = Register-SensitiveScopeRequest -DataClass 'CommunicationContent' -UserSid $communicationUserSid -Application $communicationApplication -Requested ([bool]$IncludeSensitiveMessagingData) -RequestedLookbackDays $LookbackDays -DestinationPrefix $scopeDestinationPrefix
+            }
 
             $communicationRoots = New-Object 'System.Collections.Generic.List[object]'
             foreach ($parentPath in @($roamingAppData, $localAppData)) {
@@ -6698,16 +9316,16 @@ IMPORTANT
                 [PSCustomObject]@{ App = 'WeChat'; Path = (Join-Path $roamingAppData 'Tencent\xwechat') },
                 [PSCustomObject]@{ App = 'WeChatFiles'; Path = (Join-Path $documents 'WeChat Files') },
                 [PSCustomObject]@{ App = 'xwechat_files'; Path = (Join-Path $documents 'xwechat_files') },
-                [PSCustomObject]@{ App = 'xwechat_files'; Path = (Join-Path $profile.LocalPath 'xwechat_files') }
+                [PSCustomObject]@{ App = 'xwechat_files'; Path = (Join-Path $userProfile.LocalPath 'xwechat_files') }
             )) {
                 if ((Test-LocalEvidencePath $standardRoot.Path) -and
                     (Test-Path -LiteralPath $standardRoot.Path -PathType Container)) {
                     $communicationRoots.Add($standardRoot)
                 }
             }
-            if ((-not [string]::IsNullOrWhiteSpace($profile.SID)) -and $profile.Loaded) {
+            if ((-not [string]::IsNullOrWhiteSpace($userProfile.SID)) -and $userProfile.Loaded) {
                 try {
-                    $wechatRegistryPath = "Registry::HKEY_USERS\$($profile.SID)\Software\Tencent\WeChat"
+                    $wechatRegistryPath = "Registry::HKEY_USERS\$($userProfile.SID)\Software\Tencent\WeChat"
                     $wechatRegistry = Get-ItemProperty -LiteralPath $wechatRegistryPath -ErrorAction Stop
                     foreach ($propertyName in @('FileSavePath', 'FileSavePath_New')) {
                         if ($wechatRegistry.PSObject.Properties.Name -contains $propertyName) {
@@ -6720,13 +9338,13 @@ IMPORTANT
                     }
                 }
                 catch {
-                    # Missing WeChat settings are normal; targeted registry exports record the key state.
+                    Write-Verbose ("WeChat custom-path registry settings are absent or unreadable: {0}" -f $_.Exception.Message)
                 }
             }
-            elseif (-not [string]::IsNullOrWhiteSpace($profile.SID)) {
+            elseif (-not [string]::IsNullOrWhiteSpace($userProfile.SID)) {
                 Write-SkippedArtifact `
                     'Communications' `
-                    ("{0}\NTUSER.DAT::Software\Tencent\WeChat\FileSavePath" -f $profile.LocalPath) `
+                    ("{0}\NTUSER.DAT::Software\Tencent\WeChat\FileSavePath" -f $userProfile.LocalPath) `
                     0 `
                     'User hive was not loaded, so custom WeChat FileSavePath was not followed; NTUSER.DAT is collected for offline parsing'
             }
@@ -6746,6 +9364,11 @@ IMPORTANT
                 $seenCommunicationRoots[$rootKey] = $true
                 $communicationIndex++
                 $destinationRoot = "10_Communications\Users\$profileLabel\$($communicationRoot.App)_$('{0:D2}' -f $communicationIndex)"
+                $metadataScope = $metadataScopeByApp[[string]$communicationRoot.App]
+                $contentScope = $contentScopeByApp[[string]$communicationRoot.App]
+                if ((-not $metadataScope.Allowed) -and (-not $contentScope.Allowed)) {
+                    continue
+                }
                 $sdkStorageRoots = New-Object 'System.Collections.Generic.List[string]'
                 if ($communicationRoot.App -eq 'Feishu_Lark') {
                     $directSdkStorage = Join-Path $communicationRoot.Path 'sdk_storage'
@@ -6773,23 +9396,45 @@ IMPORTANT
                     Path = [string]$communicationRoot.Path
                     DestinationRoot = $destinationRoot
                     SdkStorageRoots = @($sdkStorageRoots | Select-Object -Unique)
+                    MetadataScope = $metadataScope
+                    ContentScope = $contentScope
                 })
             }
         }
 
-        # Messaging data uses only the budget remaining after the generic
-        # mechanism and delivery evidence stages have completed.
+        $metadataAllowedPlanCount = @(
+            $communicationPlans |
+                Where-Object { [bool]$_.MetadataScope.Allowed }
+        ).Count
+        $contentAllowedPlanCount = @(
+            $communicationPlans |
+                Where-Object { [bool]$_.ContentScope.Allowed }
+        ).Count
+        if ($metadataAllowedPlanCount -eq 0) {
+            [void](Register-SourceCoverage -SourceId 'communications.discovery.metadata' -CollectorId 'Communications' -State 'NotApplicable' -Target 'Supported messaging application roots' -Requested:$true -Required:$false -Discovered 0 -Attempted 1 -Collected 0 -ConsistencyMode 'BoundedRootDiscovery' -Message 'No policy-allowed supported messaging application root was present for the discovered user profiles')
+        }
+        if ($IncludeSensitiveMessagingData -and ($contentAllowedPlanCount -eq 0)) {
+            [void](Register-SourceCoverage -SourceId 'communications.discovery.sensitive' -CollectorId 'CommunicationsSensitive' -State 'NotApplicable' -Target 'Supported sensitive messaging database roots' -Requested:$true -Required:$false -Discovered 0 -Attempted 1 -Collected 0 -ConsistencyMode 'BoundedRootDiscovery' -Message 'No policy-allowed supported sensitive messaging database root was present for the discovered user profiles')
+        }
+
+        # Each requested communication layer owns a protected reserve.  The
+        # sensitive layer is collected first without consuming the metadata
+        # reserve; the metadata layer can then consume its own reserve.
         if ($IncludeSensitiveMessagingData) {
             foreach ($communicationPlan in $communicationPlans) {
+                if (-not $communicationPlan.ContentScope.Allowed) {
+                    continue
+                }
+                $contentCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$communicationPlan.ContentScope.EffectiveLookbackDays)
                 [void](Invoke-IsolatedCollectionOperation 'CommunicationsSensitive' $communicationPlan.Path {
-                    Copy-SelectedFilesFromTree $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'sensitive_databases') 'CommunicationsSensitive' $sensitiveMessageExtensions $sensitiveMessageNames "$($communicationPlan.App) optional sensitive message/database artifact" 8 2000 $null (512MB) @('MANIFEST-')
+                    Copy-SelectedFilesFromTree $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'sensitive_databases') 'CommunicationsSensitive' $sensitiveMessageExtensions $sensitiveMessageNames "$($communicationPlan.App) optional sensitive message/database artifact" 8 2000 $contentCutoffUtc (512MB) @('MANIFEST-')
                 })
                 $sdkIndex = 0
                 foreach ($sdkStorageRoot in @($communicationPlan.SdkStorageRoots)) {
                     $sdkIndex++
                     $sdkDestination = Join-Path $communicationPlan.DestinationRoot ("sdk_storage_{0:D2}" -f $sdkIndex)
                     [void](Invoke-IsolatedCollectionOperation 'CommunicationsSensitive' $sdkStorageRoot {
-                        Copy-SelectedFilesFromTree $sdkStorageRoot (Join-Path $sdkDestination 'sensitive_storage') 'CommunicationsSensitive' $sensitiveMessageExtensions $sensitiveMessageNames 'Feishu/Lark sdk_storage optional sensitive databases and LevelDB state' 8 2000 $null (512MB) @('MANIFEST-')
+                        Copy-SelectedFilesFromTree $sdkStorageRoot (Join-Path $sdkDestination 'sensitive_storage') 'CommunicationsSensitive' $sensitiveMessageExtensions $sensitiveMessageNames 'Feishu/Lark sdk_storage optional sensitive databases and LevelDB state' 8 2000 $contentCutoffUtc (512MB) @('MANIFEST-')
                     })
                 }
             }
@@ -6797,10 +9442,14 @@ IMPORTANT
         $script:SensitiveCommunicationsCollectionCompleted = $true
 
         foreach ($communicationPlan in $communicationPlans) {
+            if (-not $communicationPlan.MetadataScope.Allowed) {
+                continue
+            }
+            $metadataCutoffUtc = [DateTime]::UtcNow.AddDays(-1 * [int]$communicationPlan.MetadataScope.EffectiveLookbackDays)
             [void](Invoke-IsolatedCollectionOperation 'Communications' $communicationPlan.Path {
-                Write-DirectoryInventory $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'inventory_recent.tsv') 8 25000 $cutoffUtc 'Communications'
-                Copy-SelectedFilesFromTree $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'delivered_candidates') 'Communications' $messageCandidateExtensions @() "$($communicationPlan.App) recent delivered candidate" 8 1000 $cutoffUtc (350MB) @() $communicationRuntimeExclusions -UseBalancedRiskSelection
-                Copy-SelectedFilesFromTree $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'logs_and_metadata') 'Communications' $messageMetadataExtensions @() "$($communicationPlan.App) logs/configuration" 8 1000 $cutoffUtc (200MB) @() $communicationRuntimeExclusions
+                Write-DirectoryInventory $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'inventory_recent.tsv') 8 25000 $metadataCutoffUtc 'Communications'
+                Copy-SelectedFilesFromTree $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'delivered_candidates') 'Communications' $messageCandidateExtensions @() "$($communicationPlan.App) recent delivered candidate" 8 1000 $metadataCutoffUtc (350MB) @() $communicationRuntimeExclusions -UseBalancedRiskSelection
+                Copy-SelectedFilesFromTree $communicationPlan.Path (Join-Path $communicationPlan.DestinationRoot 'logs_and_metadata') 'Communications' $messageMetadataExtensions @() "$($communicationPlan.App) logs/configuration" 8 1000 $metadataCutoffUtc (200MB) @() $communicationRuntimeExclusions
             })
 
             $sdkIndex = 0
@@ -6808,8 +9457,8 @@ IMPORTANT
                 $sdkIndex++
                 $sdkDestination = Join-Path $communicationPlan.DestinationRoot ("sdk_storage_{0:D2}" -f $sdkIndex)
                 [void](Invoke-IsolatedCollectionOperation 'Communications' $sdkStorageRoot {
-                    Write-DirectoryInventory $sdkStorageRoot (Join-Path $sdkDestination 'inventory_recent.tsv') 8 15000 $cutoffUtc 'Communications'
-                    Copy-SelectedFilesFromTree $sdkStorageRoot (Join-Path $sdkDestination 'logs_and_delivery') 'Communications' ($messageMetadataExtensions + $messageCandidateExtensions) @() 'Feishu/Lark sdk_storage logs and delivery artifacts' 8 1000 $cutoffUtc (250MB) @() $communicationRuntimeExclusions -UseBalancedRiskSelection
+                    Write-DirectoryInventory $sdkStorageRoot (Join-Path $sdkDestination 'inventory_recent.tsv') 8 15000 $metadataCutoffUtc 'Communications'
+                    Copy-SelectedFilesFromTree $sdkStorageRoot (Join-Path $sdkDestination 'logs_and_delivery') 'Communications' ($messageMetadataExtensions + $messageCandidateExtensions) @() 'Feishu/Lark sdk_storage logs and delivery artifacts' 8 1000 $metadataCutoffUtc (250MB) @() $communicationRuntimeExclusions -UseBalancedRiskSelection
                 })
             }
         }
@@ -6926,11 +9575,11 @@ IMPORTANT
             }
             try {
                 $remainingMatches = 5000 - $matchCount
-                $matches = @(
+                $textMatches = @(
                     Select-String -LiteralPath $stagingFile.FullName -Pattern $indicatorPatterns -SimpleMatch -ErrorAction Stop |
                         Select-Object -First $remainingMatches
                 )
-                foreach ($match in $matches) {
+                foreach ($match in $textMatches) {
                     $matchedIndicator = ''
                     foreach ($indicatorPattern in $indicatorPatterns) {
                         if ($match.Line.IndexOf($indicatorPattern, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
@@ -6973,7 +9622,69 @@ IMPORTANT
         Export-CsvArtifact '00_Metadata\selection_coverage.csv' $script:SelectionCoverageRows.ToArray() 'Metadata' 'Per-root enumeration, prioritization, uncertainty reserve, and bounded-copy coverage'
         Export-CsvArtifact '00_Metadata\stage_results.csv' $script:StageResults.ToArray() 'Metadata' 'Structured stage outcomes before the summary stage'
         Export-CsvArtifact '00_Metadata\operation_results.csv' $script:OperationResults.ToArray() 'Metadata' 'Structured isolated-operation outcomes and failure classes'
+        $sensitiveScopeResults = @(Get-SensitiveScopeReconciliationRows)
+        Export-CsvArtifact '00_Metadata\sensitive_scope_results.csv' $sensitiveScopeResults 'Metadata' 'Requested versus allowed versus collected reconciliation for every sensitive user/application/data-class scope'
+        $sensitiveScopeDocument = [ordered]@{
+            schemaVersion = '1.0.0'
+            runId = $script:RunId
+            generatedUtc = [DateTime]::UtcNow.ToString('o')
+            policy = [ordered]@{
+                policyId = $script:SensitiveDataPolicy.PolicyId
+                sha256 = $script:SensitiveDataPolicy.SHA256
+            }
+            scopes = $sensitiveScopeResults
+        }
+        $sensitiveScopeJsonPath = Get-StagingDestination '00_Metadata\sensitive_scope_results.json'
+        [void](Write-WinIRAtomicJson -Path $sensitiveScopeJsonPath -InputObject $sensitiveScopeDocument -Depth 12)
+        [void](Register-GeneratedFile $sensitiveScopeJsonPath 'Metadata' 'Machine-readable sensitive-data request/result reconciliation v1')
+        if (@($sensitiveScopeResults | Where-Object { $_.Outcome -eq 'POLICY_VIOLATION' }).Count -gt 0) {
+            throw 'Sensitive-data policy reconciliation detected collected files outside an allowed scope.'
+        }
+        $configuredEventQueries = @(Get-WinIREventProfileQueries -EventProfile $script:EventProfile)
+        $eventQueryAttempts = @($script:EventQueryRows.ToArray())
+        $eventQueryCoverage = @(Resolve-WinIREventQueryCoverage -ConfiguredQueries $configuredEventQueries -Attempts $eventQueryAttempts)
+        $script:EventQueryCoverage = $eventQueryCoverage
+        foreach ($eventQueryResult in $eventQueryCoverage) {
+            [void](Register-SourceCoverage `
+                -SourceId (Get-WinIRStableId 'source' ("event-query|{0}|{1}" -f $eventQueryResult.QueryId, $eventQueryResult.OutputName) 24) `
+                -CollectorId 'eventlogs.highvalue' `
+                -State ([string]$eventQueryResult.State) `
+                -Target ("{0}::{1}" -f $eventQueryResult.Channel, $eventQueryResult.QueryId) `
+                -Required:([bool]$eventQueryResult.Required) `
+                -Discovered $(if ($eventQueryResult.AttemptCount -gt 0) { 1 } else { 0 }) `
+                -Attempted $(if ($eventQueryResult.AttemptCount -gt 0) { 1 } else { 0 }) `
+                -Collected ([int]$eventQueryResult.CollectedAttemptCount) `
+                -Bytes ([int64]$eventQueryResult.Bytes) `
+                -ConsistencyMode 'EventQueryProfile/1.0.0' `
+                -Message ([string]$eventQueryResult.Message))
+            if ([bool]$eventQueryResult.Required -and
+                ([string]$eventQueryResult.State -in @('Unavailable', 'Bounded', 'Failed', 'NotRequested'))) {
+                $script:PartialCollection = $true
+            }
+            elseif ((-not [bool]$eventQueryResult.Required) -and ([string]$eventQueryResult.State -eq 'Bounded')) {
+                $script:RequestedOptionalBounds = $true
+            }
+        }
+        Export-CsvArtifact '06_EventLogs\event_query_attempts.csv' $eventQueryAttempts 'Metadata' 'Append-only event query attempts with stable profile query identities and XPath hashes'
+        Export-CsvArtifact '06_EventLogs\event_query_coverage.csv' $eventQueryCoverage 'Metadata' 'One conservative terminal coverage result for every query configured by the selected event profile'
+        $eventQueryCoverageDocument = [ordered]@{
+            schemaVersion = '1.0.0'
+            runId = $script:RunId
+            generatedUtc = [DateTime]::UtcNow.ToString('o')
+            profile = [ordered]@{
+                profileId = $script:EventProfile.ProfileId
+                profileName = $script:EventProfile.ProfileName
+                sha256 = $script:EventProfile.SHA256
+                configuredQueryCount = $configuredEventQueries.Count
+            }
+            queries = $eventQueryCoverage
+            attempts = $eventQueryAttempts
+        }
+        $eventQueryCoverageJsonPath = Get-StagingDestination '00_Metadata\event_query_coverage.json'
+        [void](Write-WinIRAtomicJson -Path $eventQueryCoverageJsonPath -InputObject $eventQueryCoverageDocument -Depth 12)
+        [void](Register-GeneratedFile $eventQueryCoverageJsonPath 'Metadata' 'Machine-readable configured event-query coverage and attempt ledger v1')
         $collectionObjectiveRows = @(Get-CollectionObjectiveRows)
+        $script:CollectionObjectiveRows = $collectionObjectiveRows
         if (@(
             $collectionObjectiveRows |
                 Where-Object { ($_.Priority -eq 'P0') -and ($_.Status -in @('Partial', 'Missing')) }
@@ -6981,6 +9692,191 @@ IMPORTANT
             $script:PartialCollection = $true
         }
         Export-CsvArtifact '00_Metadata\collection_objectives.csv' $collectionObjectiveRows 'Metadata' 'Evidence objectives, collection status, and analytical impact of missing evidence'
+        $sourceCoverageRows = @(Get-SourceCoverageRows)
+        $script:SourceCoverageSnapshot = $sourceCoverageRows
+        Export-CsvArtifact '00_Metadata\source_coverage.csv' $sourceCoverageRows 'Metadata' 'Canonical final source-level coverage states; Success is derived from these rows'
+        Export-CsvArtifact '00_Metadata\source_coverage_events.csv' $script:CoverageEventRows.ToArray() 'Metadata' 'Append-only source coverage transition history'
+        $coverageDocument = [ordered]@{
+            schemaVersion = '1.0.0'
+            scope = 'AcquisitionPrePackage'
+            runId = ('{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $runNonce)
+            generatedUtc = [DateTime]::UtcNow.ToString('o')
+            states = @('Collected', 'Empty', 'Unavailable', 'Bounded', 'Failed', 'NotApplicable', 'NotRequested')
+            sources = $sourceCoverageRows
+            objectives = $collectionObjectiveRows
+        } | ConvertTo-Json -Depth 8
+        $coverageJsonPath = Get-StagingDestination '00_Metadata\coverage.json'
+        [IO.File]::WriteAllText($coverageJsonPath, $coverageDocument, $utf8Bom)
+        [void](Register-GeneratedFile $coverageJsonPath 'Metadata' 'Machine-readable source coverage and objective aggregation protocol v1')
+        $artifactSetDocument = [ordered]@{
+            schemaVersion = '1.0.0'
+            runId = $script:RunId
+            generatedUtc = [DateTime]::UtcNow.ToString('o')
+            sets = $script:ArtifactSetRows.ToArray()
+        } | ConvertTo-Json -Depth 10
+        $artifactSetJsonPath = Get-StagingDestination '00_Metadata\artifact_sets.json'
+        [IO.File]::WriteAllText($artifactSetJsonPath, $artifactSetDocument, $utf8Bom)
+        [void](Register-GeneratedFile $artifactSetJsonPath 'Metadata' 'Machine-readable logical artifact-set consistency ledger v1')
+        $candidatePolicyPackageRelativePath = '00_Metadata\Policies\candidate-policy.json'
+        if (-not [string]::IsNullOrWhiteSpace($script:CandidatePolicySourcePath)) {
+            $collectedPolicyPath = Copy-ForensicFile -SourcePath $script:CandidatePolicySourcePath -DestinationRelativePath $candidatePolicyPackageRelativePath -Category 'Metadata' -Notes 'Exact candidate policy used for this acquisition' -AffectsCompleteness $true
+            if ([string]::IsNullOrWhiteSpace([string]$collectedPolicyPath)) {
+                throw 'The candidate policy could not be preserved in the evidence package.'
+            }
+        }
+        else {
+            $candidatePolicyPackagePath = Get-StagingDestination $candidatePolicyPackageRelativePath
+            $candidatePolicyDirectory = Split-Path -Parent $candidatePolicyPackagePath
+            if (-not (Test-Path -LiteralPath $candidatePolicyDirectory -PathType Container)) {
+                New-Item -ItemType Directory -Path $candidatePolicyDirectory -Force | Out-Null
+            }
+            [IO.File]::WriteAllText($candidatePolicyPackagePath, $script:CandidatePolicy.CanonicalJson, $utf8NoBom)
+            [void](Register-GeneratedFile $candidatePolicyPackagePath 'Metadata' 'Candidate policy embedded in the single-file collector build')
+        }
+        $packagedCandidatePolicyPath = Join-Path $script:StagingRoot $candidatePolicyPackageRelativePath
+        $packagedCandidatePolicyHash = (Get-FileHash -LiteralPath $packagedCandidatePolicyPath -Algorithm SHA256).Hash
+        if ($packagedCandidatePolicyHash -ne $script:CandidatePolicy.SHA256) {
+            throw 'The packaged candidate policy hash differs from the policy used during collection.'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($CandidatePolicySignaturePath)) {
+            [void](Copy-ForensicFile -SourcePath $CandidatePolicySignaturePath -DestinationRelativePath '00_Metadata\Policies\candidate-policy.json.p7s' -Category 'Metadata' -Notes 'Detached CMS signature supplied for the custom candidate policy' -AffectsCompleteness $true)
+        }
+        $sensitivePolicyPackageRelativePath = '00_Metadata\Policies\sensitive-data-policy.json'
+        if (-not [string]::IsNullOrWhiteSpace($script:SensitiveDataPolicySourcePath)) {
+            $collectedSensitivePolicyPath = Copy-ForensicFile -SourcePath $script:SensitiveDataPolicySourcePath -DestinationRelativePath $sensitivePolicyPackageRelativePath -Category 'Metadata' -Notes 'Exact sensitive-data scope policy used for this acquisition' -AffectsCompleteness $true
+            if ([string]::IsNullOrWhiteSpace([string]$collectedSensitivePolicyPath)) {
+                throw 'The sensitive-data policy could not be preserved in the evidence package.'
+            }
+        }
+        else {
+            $sensitivePolicyPackagePath = Get-StagingDestination $sensitivePolicyPackageRelativePath
+            $sensitivePolicyDirectory = Split-Path -Parent $sensitivePolicyPackagePath
+            if (-not (Test-Path -LiteralPath $sensitivePolicyDirectory -PathType Container)) {
+                New-Item -ItemType Directory -Path $sensitivePolicyDirectory -Force | Out-Null
+            }
+            [IO.File]::WriteAllText($sensitivePolicyPackagePath, $script:SensitiveDataPolicy.CanonicalJson, $utf8NoBom)
+            [void](Register-GeneratedFile $sensitivePolicyPackagePath 'Metadata' 'Sensitive-data policy embedded in the single-file collector build')
+        }
+        $packagedSensitivePolicyPath = Join-Path $script:StagingRoot $sensitivePolicyPackageRelativePath
+        $packagedSensitivePolicyHash = (Get-FileHash -LiteralPath $packagedSensitivePolicyPath -Algorithm SHA256).Hash
+        if ($packagedSensitivePolicyHash -ne $script:SensitiveDataPolicy.SHA256) {
+            throw 'The packaged sensitive-data policy hash differs from the policy used during collection.'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($SensitiveDataPolicySignaturePath)) {
+            [void](Copy-ForensicFile -SourcePath $SensitiveDataPolicySignaturePath -DestinationRelativePath '00_Metadata\Policies\sensitive-data-policy.json.p7s' -Category 'Metadata' -Notes 'Detached CMS signature supplied for the custom sensitive-data policy' -AffectsCompleteness $true)
+        }
+        $eventProfilePackageRelativePath = '00_Metadata\Policies\event-profile.json'
+        if (-not [string]::IsNullOrWhiteSpace($script:EventProfileSourcePath)) {
+            $collectedEventProfilePath = Copy-ForensicFile -SourcePath $script:EventProfileSourcePath -DestinationRelativePath $eventProfilePackageRelativePath -Category 'Metadata' -Notes 'Exact versioned event profile used for this acquisition' -AffectsCompleteness $true
+            if ([string]::IsNullOrWhiteSpace([string]$collectedEventProfilePath)) {
+                throw 'The event profile could not be preserved in the evidence package.'
+            }
+        }
+        else {
+            $eventProfilePackagePath = Get-StagingDestination $eventProfilePackageRelativePath
+            $eventProfilePackageDirectory = Split-Path -Parent $eventProfilePackagePath
+            if (-not (Test-Path -LiteralPath $eventProfilePackageDirectory -PathType Container)) {
+                New-Item -ItemType Directory -Path $eventProfilePackageDirectory -Force | Out-Null
+            }
+            [IO.File]::WriteAllText($eventProfilePackagePath, $script:EventProfile.CanonicalJson, $utf8NoBom)
+            [void](Register-GeneratedFile $eventProfilePackagePath 'Metadata' 'Versioned event profile embedded in the single-file collector build')
+        }
+        $packagedEventProfilePath = Join-Path $script:StagingRoot $eventProfilePackageRelativePath
+        $packagedEventProfileHash = (Get-FileHash -LiteralPath $packagedEventProfilePath -Algorithm SHA256).Hash
+        if ($packagedEventProfileHash -ne $script:EventProfile.SHA256) {
+            throw 'The packaged event profile hash differs from the profile used during collection.'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($EventProfileSignaturePath)) {
+            [void](Copy-ForensicFile -SourcePath $EventProfileSignaturePath -DestinationRelativePath '00_Metadata\Policies\event-profile.json.p7s' -Category 'Metadata' -Notes 'Detached CMS signature supplied for the custom event profile' -AffectsCompleteness $true)
+        }
+        $packageDescriptor = [ordered]@{
+            schemaVersion = '1.0.0'
+            packageFormat = 'WinIR Evidence Package'
+            runId = ('{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $runNonce)
+            collector = [ordered]@{
+                version = $CollectorVersion
+                sourceCommit = $CollectorSourceCommit
+            }
+            statusScopes = [ordered]@{
+                coverage = 'AcquisitionPrePackage'
+                final = 'ExternalReceiptAfterPackageVerification'
+            }
+            paths = [ordered]@{
+                checkpoint = '.winir_checkpoint.json'
+                capabilityMatrix = '00_Metadata/capability_matrix.json'
+                collectorContracts = '00_Metadata/collector_contracts.json'
+                coverage = '00_Metadata/coverage.json'
+                artifactSets = '00_Metadata/artifact_sets.json'
+                candidatePolicy = '00_Metadata/Policies/candidate-policy.json'
+                sensitiveDataPolicy = '00_Metadata/Policies/sensitive-data-policy.json'
+                sensitiveScopeResults = '00_Metadata/sensitive_scope_results.json'
+                eventProfile = '00_Metadata/Policies/event-profile.json'
+                eventQueryCoverage = '00_Metadata/event_query_coverage.json'
+                protocolCompatibility = '00_Metadata/Schemas/protocol-compatibility-v1.json'
+                manifest = '99_Logs/evidence_manifest.tsv'
+                hashCatalog = '00_Metadata/package_file_hashes.tsv'
+            }
+            policy = [ordered]@{
+                policyId = $script:CandidatePolicy.PolicyId
+                profile = $script:CandidatePolicy.ProfileName
+                sha256 = $script:CandidatePolicy.SHA256
+                signatureStatus = if ($null -ne $script:CandidatePolicySignatureVerification) { 'VALID_TRUSTED_CMS' } elseif ($AllowUnsignedCustomPolicy) { 'UNSIGNED_CUSTOM_EXCEPTION' } else { 'BUILT_IN_RELEASE_POLICY' }
+                signerThumbprint = if ($null -ne $script:CandidatePolicySignatureVerification) { $script:CandidatePolicySignatureVerification.SignerThumbprint } else { '' }
+            }
+            sensitiveDataPolicy = [ordered]@{
+                policyId = $script:SensitiveDataPolicy.PolicyId
+                sha256 = $script:SensitiveDataPolicy.SHA256
+                signatureStatus = if ($null -ne $script:SensitiveDataPolicySignatureVerification) { 'VALID_TRUSTED_CMS' } elseif ($AllowUnsignedSensitiveDataPolicy) { 'UNSIGNED_CUSTOM_EXCEPTION' } else { 'BUILT_IN_RELEASE_POLICY' }
+                signerThumbprint = if ($null -ne $script:SensitiveDataPolicySignatureVerification) { $script:SensitiveDataPolicySignatureVerification.SignerThumbprint } else { '' }
+            }
+            eventProfile = [ordered]@{
+                profileId = $script:EventProfile.ProfileId
+                profile = $script:EventProfile.ProfileName
+                sha256 = $script:EventProfile.SHA256
+                signatureStatus = if ($null -ne $script:EventProfileSignatureVerification) { 'VALID_TRUSTED_CMS' } elseif ($AllowUnsignedEventProfile) { 'UNSIGNED_CUSTOM_EXCEPTION' } else { 'BUILT_IN_RELEASE_POLICY' }
+                signerThumbprint = if ($null -ne $script:EventProfileSignatureVerification) { $script:EventProfileSignatureVerification.SignerThumbprint } else { '' }
+            }
+            integrity = [ordered]@{
+                algorithm = 'SHA-256'
+                archiveVerification = 'Every ZIP entry is reopened and verified by uncompressed size and SHA-256 before atomic publication'
+            }
+        } | ConvertTo-Json -Depth 8
+        $packageDescriptorPath = Get-StagingDestination '00_Metadata\package.json'
+        [IO.File]::WriteAllText($packageDescriptorPath, $packageDescriptor, $utf8Bom)
+        [void](Register-GeneratedFile $packageDescriptorPath 'Metadata' 'WinIR Evidence Package protocol descriptor v1')
+        foreach ($schemaName in @(
+            'artifact-sets.schema.json',
+            'capability-matrix.schema.json',
+            'candidate-policy.schema.json',
+            'checkpoint.schema.json',
+            'collector-contracts.schema.json',
+            'coverage.schema.json',
+            'event-profile.schema.json',
+            'event-query-coverage.schema.json',
+            'final-receipt.schema.json',
+            'package.schema.json',
+            'protocol-compatibility.schema.json',
+            'protocol-compatibility-v1.json',
+            'sensitive-data-policy.schema.json'
+        )) {
+            $schemaSourcePath = Join-Path $PSScriptRoot (Join-Path 'schemas' $schemaName)
+            if (Test-Path -LiteralPath $schemaSourcePath -PathType Leaf) {
+                [void](Copy-ForensicFile -SourcePath $schemaSourcePath -DestinationRelativePath (Join-Path '00_Metadata\Schemas' $schemaName) -Category 'Metadata' -Notes 'Package protocol schema shipped with the collector' -AffectsCompleteness $true)
+            }
+            elseif ($script:EmbeddedSchemaDocuments.ContainsKey($schemaName)) {
+                $embeddedSchemaPath = Get-StagingDestination (Join-Path '00_Metadata\Schemas' $schemaName)
+                $embeddedSchemaDirectory = Split-Path -Parent $embeddedSchemaPath
+                if (-not (Test-Path -LiteralPath $embeddedSchemaDirectory -PathType Container)) {
+                    [void][IO.Directory]::CreateDirectory($embeddedSchemaDirectory)
+                }
+                $embeddedSchemaBytes = [Convert]::FromBase64String([string]$script:EmbeddedSchemaDocuments[$schemaName])
+                [IO.File]::WriteAllBytes($embeddedSchemaPath, $embeddedSchemaBytes)
+                [void](Register-GeneratedFile $embeddedSchemaPath 'Metadata' 'Package protocol schema embedded in the single-file collector build')
+            }
+            else {
+                throw "Required package schema is unavailable: $schemaName"
+            }
+        }
 
         $candidateHashMatchedCount = @(
             $script:FileCandidates.Values |
@@ -6994,17 +9890,11 @@ IMPORTANT
             $script:OperationResults |
                 Where-Object { -not $_.Success }
         ).Count
-        $collectionStatusText = if ($script:PartialCollection -or ($script:CriticalStageFailureCount -gt 0)) {
-            'PARTIAL - review collection_errors.tsv, skipped_artifacts.tsv, and exact missing intervals'
-        }
-        elseif ($script:RequestedOptionalBounds) {
-            'COMPLETED_WITH_BOUNDS - core objectives completed; explicitly requested optional data reached a configured bound'
-        }
-        else {
-            'Completed within configured live-triage limits'
-        }
+        $prePackageStatus = Get-WinIRFinalStatus ([bool]($script:PartialCollection -or ($script:CriticalStageFailureCount -gt 0))) ([bool]$script:RequestedOptionalBounds) 'Pending'
+        $collectionStatusText = '{0}; package validation is PENDING' -f $prePackageStatus.AcquisitionStatus
         $summary = @"
-Collection status: $collectionStatusText
+Acquisition status before final package validation: $collectionStatusText
+Authoritative final status: external .receipt.json written only after ZIP validation
 Case: $CaseId
 Host: $env:COMPUTERNAME
 Collector version: $CollectorVersion
@@ -7089,7 +9979,27 @@ finally {
         Write-Log "Evidence acquisition phase ended at $((Get-Date).ToString('o')) system local time."
     }
     catch {
-        # Continue finalization.
+        Write-Verbose ("Final acquisition log message could not be written; finalization continues: {0}" -f $_.Exception.Message)
+    }
+    try {
+        if (($null -eq $collectionFatalError) -and (-not (Test-CollectionDeadline))) {
+            Save-CollectionCheckpoint -Status 'AcquisitionComplete'
+        }
+        else {
+            $interruptionDocument = [ordered]@{
+                schemaVersion = '1.0.0'
+                runId = $script:RunId
+                observedUtc = [DateTime]::UtcNow.ToString('o')
+                lastCommittedCheckpointSequence = $script:CheckpointSequence
+                reason = if ($null -ne $collectionFatalError) { $collectionFatalError.Exception.Message } else { 'Collection deadline reached' }
+                resumeFrom = $script:StagingRoot
+            }
+            [void](Write-WinIRAtomicJson -Path (Join-Path $script:StagingRoot '.winir_interruption.json') -InputObject $interruptionDocument -Depth 8)
+        }
+    }
+    catch {
+        $script:PartialCollection = $true
+        Write-Host ("WARNING: final checkpoint state could not be persisted: {0}" -f $_.Exception.Message)
     }
     Close-CollectorWriters
 }
@@ -7311,6 +10221,9 @@ try {
     $finalizationStatusText = @"
 Final validation local: $($finalValidationLocal.ToString('o'))
 Final validation UTC: $($finalValidationLocal.ToUniversalTime().ToString('o'))
+Acquisition status: $((Get-WinIRFinalStatus ([bool]($script:PartialCollection -or ($null -ne $collectionFatalError) -or ($script:StageFailureCount -gt 0))) ([bool]$script:RequestedOptionalBounds) 'Pending').AcquisitionStatus)
+Package validation status: PENDING
+Authoritative final status location: external .receipt.json beside the verified ZIP
 Partial collection: $($script:PartialCollection)
 Requested optional bounds observed: $($script:RequestedOptionalBounds)
 Collection errors: $($script:ErrorCount)
@@ -7370,7 +10283,15 @@ $zipBaseName = '{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $
 $finalZipPath = Join-Path $outputFullPath ($zipBaseName + '.zip')
 $partialZipPath = Join-Path $outputFullPath ($zipBaseName + '.zip.partial')
 $finalHashPath = $finalZipPath + '.sha256.txt'
-if ((Test-Path -LiteralPath $finalZipPath) -or (Test-Path -LiteralPath $partialZipPath)) {
+$finalReceiptPath = $finalZipPath + '.receipt.json'
+$finalReceiptHashPath = $finalReceiptPath + '.sha256.txt'
+$finalReceiptSignaturePath = $finalReceiptPath + '.p7s'
+if ((Test-Path -LiteralPath $finalZipPath) -or
+    (Test-Path -LiteralPath $partialZipPath) -or
+    (Test-Path -LiteralPath $finalHashPath) -or
+    (Test-Path -LiteralPath $finalReceiptPath) -or
+    (Test-Path -LiteralPath $finalReceiptHashPath) -or
+    (Test-Path -LiteralPath $finalReceiptSignaturePath)) {
     throw "Refusing to overwrite an existing output package: $finalZipPath"
 }
 
@@ -7494,11 +10415,59 @@ try {
     $archiveCreated = $true
 }
 catch {
+    $packageFailureError = $_
     if (Test-Path -LiteralPath $partialZipPath -PathType Leaf) {
         Remove-Item -LiteralPath $partialZipPath -Force -ErrorAction SilentlyContinue
     }
     Write-Host ("Archive creation or validation failed. Staging was kept at: {0}" -f $stagingRoot)
-    throw
+}
+
+if ($null -ne $packageFailureError) {
+    $failedAuthenticityStatus = if ($null -ne $script:ReceiptSigningCertificate) { 'Verified' } else { 'Unsigned' }
+    $failedStatus = Get-WinIRFinalStatus ([bool]($script:PartialCollection -or ($null -ne $collectionFatalError) -or ($script:StageFailureCount -gt 0))) ([bool]$script:RequestedOptionalBounds) 'Failed' $false $failedAuthenticityStatus
+    $failedAuthenticity = if ($null -ne $script:ReceiptSigningCertificate) {
+        [ordered]@{
+            receiptSignatureStatus = 'CMS_DETACHED'
+            signatureFile = (Split-Path -Leaf $finalReceiptSignaturePath)
+            signatureFormat = 'CMS_DETACHED_DER'
+            signerThumbprint = (ConvertTo-WinIRCertificateThumbprint $script:ReceiptSigningCertificate.Thumbprint)
+            signerSubject = [string]$script:ReceiptSigningCertificate.Subject
+            integritySidecar = (Split-Path -Leaf $finalReceiptHashPath)
+        }
+    }
+    else {
+        [ordered]@{
+            receiptSignatureStatus = 'UNSIGNED_DEVELOPMENT_BUILD'
+            integritySidecar = (Split-Path -Leaf $finalReceiptHashPath)
+            caution = 'A SHA-256 sidecar detects accidental change but is not an authenticity signature.'
+        }
+    }
+    $failedReceipt = [ordered]@{
+        schemaVersion = '1.0.0'
+        runId = ('{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $runNonce)
+        caseId = $CaseId
+        host = $env:COMPUTERNAME
+        collectorVersion = $CollectorVersion
+        sourceCommit = $CollectorSourceCommit
+        generatedUtc = [DateTime]::UtcNow.ToString('o')
+        finalStatus = $failedStatus
+        package = [ordered]@{
+            status = 'FAILED'
+            intendedFileName = (Split-Path -Leaf $finalZipPath)
+            errorType = $packageFailureError.Exception.GetType().FullName
+            errorMessage = $packageFailureError.Exception.Message
+        }
+        stagingRetained = $true
+        authenticity = $failedAuthenticity
+    } | ConvertTo-Json -Depth 8
+    try {
+        [void](Publish-WinIRFinalReceipt -ReceiptDocument $failedReceipt -ReceiptPath $finalReceiptPath -ReceiptHashPath $finalReceiptHashPath -ReceiptSignaturePath $finalReceiptSignaturePath -SigningCertificate $script:ReceiptSigningCertificate)
+        Write-Host "Failure receipt: $finalReceiptPath"
+    }
+    catch {
+        Write-Host "WARNING: Unable to write the package failure receipt: $($_.Exception.Message)"
+    }
+    exit $failedStatus.ExitCode
 }
 
 if ($archiveCreated -and (-not $KeepStaging)) {
@@ -7518,18 +10487,143 @@ if ($archiveCreated -and (-not $KeepStaging)) {
     }
 }
 
+$acquisitionPartial = [bool](
+    ($null -ne $collectionFatalError) -or
+    $script:PartialCollection -or
+    ($script:StageFailureCount -gt 0)
+)
+$finalAuthenticityStatus = if ($null -ne $script:ReceiptSigningCertificate) { 'Verified' } else { 'Unsigned' }
+$finalStatus = Get-WinIRFinalStatus $acquisitionPartial ([bool]$script:RequestedOptionalBounds) 'Verified' ([bool]$script:CleanupWarning) $finalAuthenticityStatus
+$toolComponents = New-Object 'System.Collections.Generic.List[object]'
+foreach ($toolComponentPath in @(
+    $PSCommandPath,
+    $coreModulePath,
+    $packagingModulePath,
+    $evidenceModulePath,
+    $runtimeModulePath,
+    $collectorsModulePath,
+    $capabilityModulePath,
+    $executionModulePath,
+    $persistenceParserModulePath,
+    $eventingModulePath,
+    $policyModulePath,
+    $script:CandidatePolicySourcePath,
+    $script:SensitiveDataPolicySourcePath,
+    $script:EventProfileSourcePath
+)) {
+    if ([string]::IsNullOrWhiteSpace([string]$toolComponentPath) -or
+        (-not (Test-Path -LiteralPath $toolComponentPath -PathType Leaf))) {
+        continue
+    }
+    $componentSignature = Get-AuthenticodeSignature -LiteralPath $toolComponentPath -ErrorAction SilentlyContinue
+    $toolComponents.Add([PSCustomObject]@{
+        Path = Get-RelativePathFromRoot $PSScriptRoot $toolComponentPath
+        SizeBytes = [int64](Get-Item -LiteralPath $toolComponentPath -Force).Length
+        SHA256 = (Get-FileHash -LiteralPath $toolComponentPath -Algorithm SHA256).Hash
+        AuthenticodeStatus = if ($null -ne $componentSignature) { [string]$componentSignature.Status } else { 'Unknown' }
+        SignerSubject = if (($null -ne $componentSignature) -and ($null -ne $componentSignature.SignerCertificate)) { [string]$componentSignature.SignerCertificate.Subject } else { '' }
+    })
+}
+
+$coverageStateSummary = @(
+    $script:SourceCoverageSnapshot |
+        Group-Object State |
+        Sort-Object Name |
+        ForEach-Object {
+            [PSCustomObject]@{
+                State = $_.Name
+                Count = $_.Count
+            }
+        }
+)
+$coverageHashRecord = $null
+if ($packageHashMap.ContainsKey('00_metadata\coverage.json')) {
+    $coverageHashRecord = $packageHashMap['00_metadata\coverage.json']
+}
+$catalogHashRecord = $null
+if ($packageHashMap.ContainsKey('00_metadata\package_file_hashes.tsv')) {
+    $catalogHashRecord = $packageHashMap['00_metadata\package_file_hashes.tsv']
+}
+$receiptAuthenticity = if ($null -ne $script:ReceiptSigningCertificate) {
+    [ordered]@{
+        receiptSignatureStatus = 'CMS_DETACHED'
+        signatureFile = (Split-Path -Leaf $finalReceiptSignaturePath)
+        signatureFormat = 'CMS_DETACHED_DER'
+        signerThumbprint = (ConvertTo-WinIRCertificateThumbprint $script:ReceiptSigningCertificate.Thumbprint)
+        signerSubject = [string]$script:ReceiptSigningCertificate.Subject
+        integritySidecar = (Split-Path -Leaf $finalReceiptHashPath)
+    }
+}
+else {
+    [ordered]@{
+        receiptSignatureStatus = 'UNSIGNED_DEVELOPMENT_BUILD'
+        integritySidecar = (Split-Path -Leaf $finalReceiptHashPath)
+        caution = 'A SHA-256 sidecar detects accidental change but is not an authenticity signature.'
+    }
+}
+$receiptDocument = [ordered]@{
+    schemaVersion = '1.0.0'
+    runId = ('{0}_{1}_{2}_{3}' -f $safeCaseId, $safeComputerName, $runStamp, $runNonce)
+    caseId = $CaseId
+    host = $env:COMPUTERNAME
+    operator = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    collectorVersion = $CollectorVersion
+    sourceCommit = $CollectorSourceCommit
+    generatedUtc = [DateTime]::UtcNow.ToString('o')
+    finalStatus = $finalStatus
+    acquisition = [ordered]@{
+        startUtc = $CollectionStartUtc.ToString('o')
+        endUtc = [DateTime]::UtcNow.ToString('o')
+        errorCount = $script:ErrorCount
+        stageFailureCount = $script:StageFailureCount
+        finalMissingCount = $script:FinalMissingCount
+        finalChangedCount = $script:FinalChangedCount
+        finalHashMismatchCount = $script:FinalHashMismatchCount
+        coverageStateSummary = $coverageStateSummary
+        objectiveResults = $script:CollectionObjectiveRows
+    }
+    package = [ordered]@{
+        status = 'VERIFIED'
+        fileName = (Split-Path -Leaf $finalZipPath)
+        sizeBytes = [int64](Get-Item -LiteralPath $finalZipPath -Force).Length
+        sha256 = $zipSha256
+        entryCount = $packageFiles.Count
+        verification = 'Every entry was reopened and matched against its expected uncompressed size and SHA-256'
+        coverageJsonSHA256 = if ($null -ne $coverageHashRecord) { $coverageHashRecord.SHA256 } else { '' }
+        hashCatalogSHA256 = if ($null -ne $catalogHashRecord) { $catalogHashRecord.SHA256 } else { '' }
+    }
+    toolComponents = $toolComponents.ToArray()
+    staging = [ordered]@{
+        retained = [bool](Test-Path -LiteralPath $stagingRoot -PathType Container)
+        cleanupStatus = $finalStatus.CleanupStatus
+    }
+    authenticity = $receiptAuthenticity
+} | ConvertTo-Json -Depth 12
+
+try {
+    [void](Publish-WinIRFinalReceipt -ReceiptDocument $receiptDocument -ReceiptPath $finalReceiptPath -ReceiptHashPath $finalReceiptHashPath -ReceiptSignaturePath $finalReceiptSignaturePath -SigningCertificate $script:ReceiptSigningCertificate)
+}
+catch {
+    Write-Host "ERROR: The ZIP was verified, but the authoritative final receipt could not be written: $($_.Exception.Message)"
+    exit 3
+}
+
 Write-Host ''
-Write-Host 'WinIR Collector collection completed.'
+Write-Host ("WinIR Collector final status: {0}" -f $finalStatus.OverallStatus)
 Write-Host "ZIP: $finalZipPath"
 Write-Host "SHA-256 sidecar: $finalHashPath"
+Write-Host "Final receipt: $finalReceiptPath"
+Write-Host "Receipt SHA-256 sidecar: $finalReceiptHashPath"
+if (Test-Path -LiteralPath $finalReceiptSignaturePath -PathType Leaf) {
+    Write-Host "Detached CMS receipt signature: $finalReceiptSignaturePath"
+}
 if ($KeepStaging -or (Test-Path -LiteralPath $stagingRoot -PathType Container)) {
     Write-Host "Staging retained: $stagingRoot"
 }
-if (($null -ne $collectionFatalError) -or $script:PartialCollection -or ($script:StageFailureCount -gt 0)) {
+if ($finalStatus.OverallStatus -eq 'PARTIAL') {
     Write-Host 'WARNING: The ZIP contains partial or bounded evidence. Review 99_Logs\collection_errors.tsv and skipped_artifacts.tsv.'
-    exit 2
 }
-if ($script:RequestedOptionalBounds) {
+elseif ($finalStatus.OverallStatus -eq 'COMPLETED_WITH_BOUNDS') {
     Write-Host 'NOTICE: Core evidence objectives completed; explicitly requested optional data reached a configured collection bound.'
 }
-exit 0
+exit $finalStatus.ExitCode

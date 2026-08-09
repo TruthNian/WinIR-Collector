@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/package-1.0.0.json",
+  "title": "WinIR evidence package descriptor",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "packageFormat",
+    "runId",
+    "collector",
+    "statusScopes",
+    "paths",
+    "policy",
+    "sensitiveDataPolicy",
+    "eventProfile",
+    "integrity"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "packageFormat": {
+      "const": "WinIR Evidence Package"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "collector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "sourceCommit"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "sourceCommit": {
+          "type": "string"
+        }
+      }
+    },
+    "statusScopes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "final"
+      ],
+      "properties": {
+        "coverage": {
+          "const": "AcquisitionPrePackage"
+        },
+        "final": {
+          "const": "ExternalReceiptAfterPackageVerification"
+        }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkpoint",
+        "capabilityMatrix",
+        "collectorContracts",
+        "coverage",
+        "artifactSets",
+        "candidatePolicy",
+        "sensitiveDataPolicy",
+        "sensitiveScopeResults",
+        "eventProfile",
+        "eventQueryCoverage",
+        "protocolCompatibility",
+        "manifest",
+        "hashCatalog"
+      ],
+      "properties": {
+        "checkpoint": {
+          "const": ".winir_checkpoint.json"
+        },
+        "capabilityMatrix": {
+          "const": "00_Metadata/capability_matrix.json"
+        },
+        "collectorContracts": {
+          "const": "00_Metadata/collector_contracts.json"
+        },
+        "coverage": {
+          "const": "00_Metadata/coverage.json"
+        },
+        "artifactSets": {
+          "const": "00_Metadata/artifact_sets.json"
+        },
+        "candidatePolicy": {
+          "const": "00_Metadata/Policies/candidate-policy.json"
+        },
+        "sensitiveDataPolicy": {
+          "const": "00_Metadata/Policies/sensitive-data-policy.json"
+        },
+        "sensitiveScopeResults": {
+          "const": "00_Metadata/sensitive_scope_results.json"
+        },
+        "eventProfile": {
+          "const": "00_Metadata/Policies/event-profile.json"
+        },
+        "eventQueryCoverage": {
+          "const": "00_Metadata/event_query_coverage.json"
+        },
+        "protocolCompatibility": {
+          "const": "00_Metadata/Schemas/protocol-compatibility-v1.json"
+        },
+        "manifest": {
+          "const": "99_Logs/evidence_manifest.tsv"
+        },
+        "hashCatalog": {
+          "const": "00_Metadata/package_file_hashes.tsv"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policyId", "profile", "sha256", "signatureStatus", "signerThumbprint"],
+      "properties": {
+        "policyId": { "type": "string", "minLength": 1 },
+        "profile": { "enum": ["Quick", "Standard", "Deep"] },
+        "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "signatureStatus": {
+          "enum": ["VALID_TRUSTED_CMS", "UNSIGNED_CUSTOM_EXCEPTION", "BUILT_IN_RELEASE_POLICY"]
+        },
+        "signerThumbprint": { "type": "string", "pattern": "^$|^[A-Fa-f0-9]{40,128}$" }
+      }
+    },
+    "sensitiveDataPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policyId", "sha256", "signatureStatus", "signerThumbprint"],
+      "properties": {
+        "policyId": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "signatureStatus": {
+          "enum": ["VALID_TRUSTED_CMS", "UNSIGNED_CUSTOM_EXCEPTION", "BUILT_IN_RELEASE_POLICY"]
+        },
+        "signerThumbprint": { "type": "string", "pattern": "^$|^[A-Fa-f0-9]{40,128}$" }
+      }
+    },
+    "eventProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profileId", "profile", "sha256", "signatureStatus", "signerThumbprint"],
+      "properties": {
+        "profileId": { "type": "string", "minLength": 1 },
+        "profile": { "enum": ["Quick", "Standard", "Deep"] },
+        "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "signatureStatus": {
+          "enum": ["VALID_TRUSTED_CMS", "UNSIGNED_CUSTOM_EXCEPTION", "BUILT_IN_RELEASE_POLICY"]
+        },
+        "signerThumbprint": { "type": "string", "pattern": "^$|^[A-Fa-f0-9]{40,128}$" }
+      }
+    },
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "archiveVerification"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "SHA-256"
+        },
+        "archiveVerification": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

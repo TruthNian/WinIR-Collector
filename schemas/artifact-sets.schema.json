@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/artifact-sets-1.0.0.json",
+  "title": "WinIR logical artifact-set acquisition ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "generatedUtc",
+    "sets"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generatedUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "SchemaVersion",
+          "ArtifactSetId",
+          "CollectorId",
+          "LogicalName",
+          "SourceRoot",
+          "RequestedMembers",
+          "SnapshotId",
+          "ConsistencyMode",
+          "AcquisitionStartUtc",
+          "AcquisitionEndUtc",
+          "State",
+          "Discovered",
+          "Attempted",
+          "Collected",
+          "Bytes",
+          "MissingMembers",
+          "Errors"
+        ],
+        "properties": {
+          "SchemaVersion": { "const": "1.0.0" },
+          "ArtifactSetId": { "type": "string", "pattern": "^aset-[a-f0-9]{24}$" },
+          "CollectorId": { "type": "string", "minLength": 1 },
+          "LogicalName": { "type": "string", "minLength": 1 },
+          "SourceRoot": { "type": "string", "minLength": 1 },
+          "RequestedMembers": { "type": "array", "items": { "type": "string" } },
+          "SnapshotId": { "type": "string" },
+          "ConsistencyMode": {
+            "enum": ["VolumeShadowCopy", "LiveBoundedWindow", "ExportedTransactionalSnapshot"]
+          },
+          "AcquisitionStartUtc": { "type": "string", "format": "date-time" },
+          "AcquisitionEndUtc": { "type": "string", "format": "date-time" },
+          "State": {
+            "enum": ["Collected", "Empty", "Unavailable", "Bounded", "Failed", "NotApplicable", "NotRequested"]
+          },
+          "Discovered": { "type": "integer", "minimum": 0 },
+          "Attempted": { "type": "integer", "minimum": 0 },
+          "Collected": { "type": "integer", "minimum": 0 },
+          "Bytes": { "type": "integer", "minimum": 0 },
+          "MissingMembers": { "type": "array", "items": { "type": "string" } },
+          "Errors": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

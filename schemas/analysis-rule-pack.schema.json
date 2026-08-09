@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/analysis-rule-pack-1.0.0.json",
+  "title": "WinIR offline analysis rule pack",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "rulePackId", "version", "description", "rules"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "rulePackId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$" },
+    "description": { "type": "string", "minLength": 1 },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ruleId", "title", "description", "targetDataSet", "confidence", "conditions", "recommendation"],
+        "properties": {
+          "ruleId": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{2,95}$" },
+          "title": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "targetDataSet": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]{1,63}$" },
+          "confidence": { "enum": ["Low", "Medium", "High"] },
+          "conditions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "operator"],
+              "properties": {
+                "field": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,95}$" },
+                "operator": { "enum": ["exists", "equals", "notEquals", "contains", "startsWith", "matches"] },
+                "value": { "type": "string", "maxLength": 4096 },
+                "caseSensitive": { "type": "boolean", "default": false }
+              }
+            }
+          },
+          "recommendation": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

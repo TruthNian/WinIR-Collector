@@ -2,7 +2,16 @@
 * text=auto
 
 *.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+*.json text eol=lf
 *.md text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 *.txt text eol=lf
+*.csv text eol=lf
+*.tsv text eol=lf
+*.allowed_signers text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+LICENSE text eol=lf

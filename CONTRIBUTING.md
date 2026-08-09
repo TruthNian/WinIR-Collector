@@ -40,19 +40,48 @@ right to license under those terms.
 
 ## Validation
 
-The repository workflow parses the PowerShell script and verifies that both
-README files mention every top-level collector parameter. Before submitting a
-change, run the same checks or allow the pull-request workflow to report the
-result.
+Use 64-bit Windows PowerShell 5.1. Pester 3.4.0 and PSScriptAnalyzer 1.24.0 are
+the pinned repository gate versions. Before requesting review, run:
 
-At minimum, review the staged diff:
+```powershell
+& .\tests\Run-Tests.ps1
 
-    git diff --check
-    git status --short
+Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Force
+$findings = @(
+  Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\.psscriptanalyzer.psd1
+)
+if ($findings.Count -gt 0) { $findings | Format-Table -Wrap; exit 1 }
 
-For PowerShell changes, verify that Invoke-WinIRCollector.ps1 parses without
-errors in a 64-bit Windows PowerShell environment. Test collection only in an
-authorized lab or against a host covered by your incident-response authority.
+git diff --check
+git status --short
+```
+
+The suite covers fixed and randomized Windows argv vectors, status monotonicity,
+indicator provenance, protected budgets, checkpoint interruption boundaries,
+NTFS fixtures, parser corpora, package/release tampering, source/bundle function
+equivalence, schemas, analyzer safety, and platform planning. The CI workflow also
+parses every `.ps1`, `.psm1`, and `.psd1` and requires both README files to name
+all top-level collector parameters.
+
+Full collection testing is restricted to an authorized lab or a host covered by
+incident-response authority. The manual lab workflow uses
+`tools\Invoke-WinIREndToEndSmoke.ps1`; it builds the single-file collector, runs
+collection, verifies and analyzes the package, checks child/VSS cleanup, emits
+only a sanitized result, and deletes sensitive evidence by default. Never enable
+`-KeepSensitiveEvidence` on a shared CI runner.
+
+Authorized self-hosted lab runners must be dedicated to this repository, kept
+current enough to run the pinned Node.js 24 Actions, and protected by the
+`winir-authorized-lab` GitHub Environment with required reviewers. Do not expose
+an elevated lab runner to pull-request workflows or untrusted refs. The matrix
+uses an `always()` recovery step and
+`tools\Complete-WinIREndToEndCleanup.ps1` to consume a nonce-bound cleanup
+registration after cancellation; a marker mismatch deliberately preserves the
+directory for manual review instead of broadening deletion.
+
+Protocol or schema changes must update `schemas/COMPATIBILITY.md`, fixtures,
+verifier behavior, both README files, the changelog, and the release requirements
+matrix. A generated artifact or parser-only check is not behavioral evidence.
 
 ## Pull-request expectations
 

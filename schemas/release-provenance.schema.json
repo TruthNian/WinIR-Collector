@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/release-provenance-1.0.0.json",
+  "title": "WinIR reproducible release provenance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "version",
+    "tag",
+    "repository",
+    "sourceCommit",
+    "sourceTree",
+    "sourceDateUtc",
+    "dirtyBuild",
+    "collectorEmbeddedSourceIdentity",
+    "builder",
+    "reproducibleArchive",
+    "payloadFiles"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "version": { "type": "string", "pattern": "^0\\.[0-9]+\\.[0-9]+$" },
+    "tag": { "type": "string", "pattern": "^v0\\.[0-9]+\\.[0-9]+$" },
+    "repository": { "type": "string", "minLength": 1, "maxLength": 2048 },
+    "sourceCommit": { "type": "string", "pattern": "^[A-Fa-f0-9]{40}$" },
+    "sourceTree": { "type": "string", "pattern": "^[A-Fa-f0-9]{40}$" },
+    "sourceDateUtc": { "type": "string", "format": "date-time" },
+    "dirtyBuild": { "type": "boolean" },
+    "collectorEmbeddedSourceIdentity": { "type": "string", "pattern": "^[A-Fa-f0-9]{40}(?:-dirty)?$" },
+    "builder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "powershellVersion", "operatingSystem"],
+      "properties": {
+        "path": { "const": "build/New-WinIRRelease.ps1" },
+        "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "powershellVersion": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "operatingSystem": { "type": "string", "minLength": 1, "maxLength": 512 }
+      }
+    },
+    "reproducibleArchive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sortedEntries", "fixedEntryTimestampUtc", "sourceDateFromCommit"],
+      "properties": {
+        "sortedEntries": { "const": true },
+        "fixedEntryTimestampUtc": { "const": "1980-01-01T00:00:00.0000000+00:00" },
+        "sourceDateFromCommit": { "const": true }
+      }
+    },
+    "payloadFiles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 9999,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sizeBytes", "sha256"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "sizeBytes": { "type": "integer", "minimum": 0, "maximum": 536870912 },
+          "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" }
+        }
+      }
+    }
+  }
+}

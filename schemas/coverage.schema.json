@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/coverage-1.0.0.json",
+  "title": "WinIR source coverage ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "scope",
+    "runId",
+    "generatedUtc",
+    "states",
+    "sources",
+    "objectives"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "scope": {
+      "const": "AcquisitionPrePackage"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "generatedUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "states": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "Collected",
+          "Empty",
+          "Unavailable",
+          "Bounded",
+          "Failed",
+          "NotApplicable",
+          "NotRequested"
+        ]
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "objectives": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/objective"
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "SchemaVersion",
+        "EventSequence",
+        "SourceId",
+        "CollectorId",
+        "Requested",
+        "Required",
+        "State",
+        "Discovered",
+        "Attempted",
+        "Collected",
+        "Bytes",
+        "ConsistencyMode",
+        "ObservedUtc"
+      ],
+      "properties": {
+        "SchemaVersion": {
+          "const": "1.0.0"
+        },
+        "EventSequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "SourceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "CollectorId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Target": {
+          "type": "string"
+        },
+        "Requested": {
+          "type": "boolean"
+        },
+        "Required": {
+          "type": "boolean"
+        },
+        "State": {
+          "enum": [
+            "Collected",
+            "Empty",
+            "Unavailable",
+            "Bounded",
+            "Failed",
+            "NotApplicable",
+            "NotRequested"
+          ]
+        },
+        "Discovered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Attempted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Collected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "SnapshotId": {
+          "type": "string"
+        },
+        "ConsistencyMode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ErrorIds": {
+          "type": "string"
+        },
+        "Message": {
+          "type": "string"
+        },
+        "AnalyticalImpact": {
+          "type": "string"
+        },
+        "ObservedUtc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "objective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Objective",
+        "Priority",
+        "Status",
+        "Evidence",
+        "AnalyticalImpactIfMissing"
+      ],
+      "properties": {
+        "Objective": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Priority": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Status": {
+          "enum": [
+            "Success",
+            "Partial",
+            "Missing",
+            "NotApplicable",
+            "NotRequested",
+            "OutOfScope"
+          ]
+        },
+        "Evidence": {
+          "type": "string"
+        },
+        "AnalyticalImpactIfMissing": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

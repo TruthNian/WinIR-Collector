@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/candidate-policy-1.0.0.json",
+  "title": "WinIR explainable candidate policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "policyId", "description", "signals", "tiers", "profiles"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "policyId": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "signals": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["signalId", "weight", "explanation", "evidenceBasis"],
+        "properties": {
+          "signalId": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]{2,63}$" },
+          "weight": { "type": "integer", "minimum": -1000, "maximum": 1000 },
+          "explanation": { "type": "string", "minLength": 1 },
+          "evidenceBasis": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "tiers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["criticalMinimum", "highMinimum", "uncertainMinimum"],
+      "properties": {
+        "criticalMinimum": { "type": "integer" },
+        "highMinimum": { "type": "integer" },
+        "uncertainMinimum": { "type": "integer" }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Quick", "Standard", "Deep"],
+      "properties": {
+        "Quick": { "$ref": "#/$defs/profile" },
+        "Standard": { "$ref": "#/$defs/profile" },
+        "Deep": { "$ref": "#/$defs/profile" }
+      }
+    }
+  },
+  "$defs": {
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidateBudgetFraction", "candidateBudgetCapMiB", "candidateBudgetFloorMiB", "uncertaintyFraction", "enumerationMultiplier"],
+      "properties": {
+        "candidateBudgetFraction": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "candidateBudgetCapMiB": { "type": "integer", "minimum": 1 },
+        "candidateBudgetFloorMiB": { "type": "integer", "minimum": 1 },
+        "uncertaintyFraction": { "type": "number", "minimum": 0, "maximum": 0.5 },
+        "enumerationMultiplier": { "type": "number", "minimum": 0.1, "maximum": 10 }
+      }
+    }
+  }
+}

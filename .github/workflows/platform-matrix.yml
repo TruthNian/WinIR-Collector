@@ -1,0 +1,85 @@
+name: Authorized Windows lab matrix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab-smoke:
+    environment: winir-authorized-lab
+    timeout-minutes: 90
+    concurrency:
+      group: winir-authorized-lab-${{ matrix.name }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-10-client
+            runner: [self-hosted, windows, x64, win10, winir-lab]
+          - name: windows-11-client
+            runner: [self-hosted, windows, x64, win11, winir-lab]
+          - name: server-2019
+            runner: [self-hosted, windows, x64, server2019, winir-lab]
+          - name: server-2022
+            runner: [self-hosted, windows, x64, server2022, winir-lab]
+          - name: server-2025
+            runner: [self-hosted, windows, x64, server2025, winir-lab]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned test runtime
+        shell: powershell
+        run: |
+          $requiredPesterVersion = '3.4.0'
+          $pester = Get-Module -ListAvailable -Name Pester |
+            Where-Object { $_.Version -eq [version]$requiredPesterVersion } |
+            Select-Object -First 1
+          if ($null -eq $pester) {
+            Install-Module Pester -RequiredVersion $requiredPesterVersion -Scope CurrentUser -Repository PSGallery -Force -SkipPublisherCheck
+          }
+
+      - name: Run behavioral suite and elevated read-only platform probe
+        shell: powershell
+        run: |
+          & "$env:GITHUB_WORKSPACE\tests\Run-Tests.ps1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $resultPath = Join-Path $env:RUNNER_TEMP ("winir-platform-{0}.json" -f '${{ matrix.name }}')
+          & "$env:GITHUB_WORKSPACE\tools\Test-WinIRPlatform.ps1" -OutputPath $resultPath -RequireAdministrator
+
+      - name: Run single-file collection, verification, analysis, and cleanup smoke
+        shell: powershell
+        run: |
+          $resultPath = Join-Path $env:RUNNER_TEMP ("winir-e2e-{0}.json" -f '${{ matrix.name }}')
+          & "$env:GITHUB_WORKSPACE\tools\Invoke-WinIREndToEndSmoke.ps1" `
+            -OutputPath $resultPath `
+            -WorkingRoot $env:RUNNER_TEMP `
+            -CollectionProfile Quick `
+            -RequireAdministrator
+
+      - name: Recover residue after interruption or cancellation
+        if: always()
+        shell: powershell
+        run: |
+          $resultPath = Join-Path $env:RUNNER_TEMP ("winir-e2e-{0}.json" -f '${{ matrix.name }}')
+          $cleanupResultPath = Join-Path $env:RUNNER_TEMP ("winir-cleanup-{0}.json" -f '${{ matrix.name }}')
+          & "$env:GITHUB_WORKSPACE\tools\Complete-WinIREndToEndCleanup.ps1" `
+            -RegistrationPath ($resultPath + '.cleanup.json') `
+            -ExpectedWorkingRoot $env:RUNNER_TEMP `
+            -OutputPath $cleanupResultPath `
+            -RequireAdministrator
+
+      - name: Upload authoritative lab result
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: lab-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/winir-platform-${{ matrix.name }}.json
+            ${{ runner.temp }}/winir-e2e-${{ matrix.name }}.json
+            ${{ runner.temp }}/winir-cleanup-${{ matrix.name }}.json
+          if-no-files-found: error

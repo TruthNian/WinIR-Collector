@@ -12,16 +12,43 @@ permissions:
 
 jobs:
   validate:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-2022
+          - windows-2025
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Parse PowerShell and validate README coverage
+      - name: Parse all PowerShell sources and validate README coverage
         shell: powershell
         run: |
           $scriptPath = Join-Path $env:GITHUB_WORKSPACE 'Invoke-WinIRCollector.ps1'
+          $powerShellFiles = @(
+            Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -Recurse -File |
+              Where-Object { $_.Extension -in @('.ps1', '.psm1', '.psd1') }
+          )
+          foreach ($powerShellFile in $powerShellFiles) {
+            $tokens = $null
+            $parseErrors = $null
+            $parsedAst = [System.Management.Automation.Language.Parser]::ParseFile(
+              $powerShellFile.FullName,
+              [ref]$tokens,
+              [ref]$parseErrors
+            )
+            if ($parseErrors.Count -gt 0) {
+              $parseErrors |
+                ForEach-Object {
+                  Write-Error "$($powerShellFile.FullName): $($_.ToString())"
+                }
+              exit 1
+            }
+          }
+
           $tokens = $null
           $parseErrors = $null
           $ast = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -29,12 +56,6 @@ jobs:
             [ref]$tokens,
             [ref]$parseErrors
           )
-
-          if ($parseErrors.Count -gt 0) {
-            $parseErrors | ForEach-Object { Write-Error $_.ToString() }
-            exit 1
-          }
-
           $parameterNames = @(
             $ast.ParamBlock.Parameters |
               ForEach-Object { $_.Name.VariablePath.UserPath }
@@ -53,3 +74,65 @@ jobs:
           }
 
           Write-Host "PowerShell parse and README parameter coverage checks passed."
+
+      - name: Run behavioral and property tests
+        shell: powershell
+        run: |
+          $requiredPesterVersion = '3.4.0'
+          $pester = Get-Module -ListAvailable -Name Pester |
+            Where-Object { $_.Version -eq [version]$requiredPesterVersion } |
+            Select-Object -First 1
+          if ($null -eq $pester) {
+            Install-Module Pester -RequiredVersion $requiredPesterVersion -Scope CurrentUser -Repository PSGallery -Force -SkipPublisherCheck
+          }
+          & "$env:GITHUB_WORKSPACE\tests\Run-Tests.ps1"
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Run correctness-focused PSScriptAnalyzer gate
+        shell: powershell
+        run: |
+          $requiredVersion = '1.24.0'
+          $analyzer = Get-Module -ListAvailable -Name PSScriptAnalyzer |
+            Where-Object { $_.Version -eq [version]$requiredVersion } |
+            Select-Object -First 1
+          if ($null -eq $analyzer) {
+            $installParameters = @{
+              Name = 'PSScriptAnalyzer'
+              RequiredVersion = $requiredVersion
+              Scope = 'CurrentUser'
+              Repository = 'PSGallery'
+              Force = $true
+              AllowClobber = $true
+            }
+            Install-Module @installParameters
+          }
+          Import-Module PSScriptAnalyzer -RequiredVersion $requiredVersion -Force
+          $settingsPath = Join-Path $env:GITHUB_WORKSPACE '.psscriptanalyzer.psd1'
+          $analysisParameters = @{
+            Path = $env:GITHUB_WORKSPACE
+            Recurse = $true
+            Settings = $settingsPath
+          }
+          $findings = @(Invoke-ScriptAnalyzer @analysisParameters)
+          if ($findings.Count -gt 0) {
+            $findings | Format-Table -AutoSize -Wrap
+            throw "PSScriptAnalyzer returned $($findings.Count) gated finding(s)."
+          }
+
+      - name: Run read-only Windows platform smoke probe
+        shell: powershell
+        run: |
+          $resultPath = Join-Path $env:RUNNER_TEMP ("winir-platform-{0}.json" -f '${{ matrix.os }}')
+          & "$env:GITHUB_WORKSPACE\tools\Test-WinIRPlatform.ps1" -OutputPath $resultPath -RequireAdministrator
+          if (-not (Test-Path -LiteralPath $resultPath -PathType Leaf)) {
+            throw 'Platform smoke result was not written.'
+          }
+
+      - name: Upload platform smoke evidence
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: platform-smoke-${{ matrix.os }}
+          path: ${{ runner.temp }}/winir-platform-${{ matrix.os }}.json
+          if-no-files-found: error

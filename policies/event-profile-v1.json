@@ -1,0 +1,96 @@
+{
+  "schemaVersion": "1.0.0",
+  "profileId": "winir-event-profile-2026.08",
+  "description": "Versioned high-value Windows event acquisition profiles with stable per-query identities.",
+  "profiles": {
+    "Quick": {
+      "securityCore": { "queryId": "security.core", "channel": "Security", "outputName": "Security_core_recent.evtx", "required": true, "eventIds": [1102, 4616, 4648, 4672, 4688, 4697, 4698, 4702, 4719, 4720, 4728, 4732, 4776, 5140, 5145], "windowDays": 3 },
+      "securityLogons": { "queryId": "security.logons", "channel": "Security", "outputName": "Security_logons_recent.evtx", "required": true, "eventIds": [4624, 4625, 4634, 4647], "maximumLookbackDays": 7, "windowDays": 1 },
+      "priorityQueries": [
+        { "queryId": "system.priority", "channel": "System", "outputName": "System_priority_events.evtx", "required": true, "eventIds": [104, 6005, 6006, 6008, 1074, 7034, 7035, 7036, 7040, 7045], "windowDays": 3 }
+      ],
+      "channels": [
+        { "queryId": "channel.system", "channel": "System", "outputName": "System_recent.evtx", "required": true, "windowDays": 3 },
+        { "queryId": "channel.application", "channel": "Application", "outputName": "Application_recent.evtx", "required": true, "windowDays": 3 },
+        { "queryId": "channel.powershell-operational", "channel": "Microsoft-Windows-PowerShell/Operational", "outputName": "PowerShell_Operational_recent.evtx", "required": false, "windowDays": 3 },
+        { "queryId": "channel.defender", "channel": "Microsoft-Windows-Windows Defender/Operational", "outputName": "Defender_Operational_recent.evtx", "required": false, "windowDays": 3 },
+        { "queryId": "channel.taskscheduler", "channel": "Microsoft-Windows-TaskScheduler/Operational", "outputName": "TaskScheduler_Operational_recent.evtx", "required": false, "windowDays": 3 },
+        { "queryId": "channel.wmi", "channel": "Microsoft-Windows-WMI-Activity/Operational", "outputName": "WMI_Activity_Operational_recent.evtx", "required": false, "windowDays": 3 },
+        { "queryId": "channel.rdp-server", "channel": "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "outputName": "RDP_RemoteConnectionManager_recent.evtx", "required": false, "windowDays": 3 },
+        { "queryId": "channel.sysmon", "channel": "Microsoft-Windows-Sysmon/Operational", "outputName": "Sysmon_Operational_recent.evtx", "required": false, "windowDays": 1 }
+      ]
+    },
+    "Standard": {
+      "securityCore": { "queryId": "security.core", "channel": "Security", "outputName": "Security_core_recent.evtx", "required": true, "eventIds": [1102, 4616, 4648, 4672, 4688, 4697, 4698, 4699, 4700, 4701, 4702, 4719, 4720, 4722, 4724, 4725, 4726, 4728, 4732, 4735, 4738, 4756, 4776, 4798, 4799, 5140, 5145], "windowDays": 7 },
+      "securityLogons": { "queryId": "security.logons", "channel": "Security", "outputName": "Security_logons_recent.evtx", "required": true, "eventIds": [4624, 4625, 4634, 4647], "maximumLookbackDays": 30, "windowDays": 3 },
+      "priorityQueries": [
+        { "queryId": "system.priority", "channel": "System", "outputName": "System_priority_events.evtx", "required": true, "eventIds": [104, 6005, 6006, 6008, 1074, 7034, 7035, 7036, 7040, 7045], "windowDays": 7 }
+      ],
+      "channels": [
+        { "queryId": "channel.system", "channel": "System", "outputName": "System_recent.evtx", "required": true, "windowDays": 7 },
+        { "queryId": "channel.application", "channel": "Application", "outputName": "Application_recent.evtx", "required": true, "windowDays": 7 },
+        { "queryId": "channel.windows-powershell", "channel": "Windows PowerShell", "outputName": "Windows_PowerShell_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.powershell-operational", "channel": "Microsoft-Windows-PowerShell/Operational", "outputName": "PowerShell_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.defender", "channel": "Microsoft-Windows-Windows Defender/Operational", "outputName": "Defender_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.taskscheduler", "channel": "Microsoft-Windows-TaskScheduler/Operational", "outputName": "TaskScheduler_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.wmi", "channel": "Microsoft-Windows-WMI-Activity/Operational", "outputName": "WMI_Activity_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.bits", "channel": "Microsoft-Windows-Bits-Client/Operational", "outputName": "BITS_Client_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.dns-client", "channel": "Microsoft-Windows-DNS-Client/Operational", "outputName": "DNS_Client_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.network-profile", "channel": "Microsoft-Windows-NetworkProfile/Operational", "outputName": "NetworkProfile_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.wlan", "channel": "Microsoft-Windows-WLAN-AutoConfig/Operational", "outputName": "WLAN_AutoConfig_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.firewall", "channel": "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", "outputName": "Windows_Firewall_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-server", "channel": "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "outputName": "RDP_RemoteConnectionManager_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-session", "channel": "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational", "outputName": "RDP_LocalSessionManager_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-client", "channel": "Microsoft-Windows-TerminalServices-RDPClient/Operational", "outputName": "RDP_Client_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-core", "channel": "Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational", "outputName": "RDP_CoreTS_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.winrm", "channel": "Microsoft-Windows-WinRM/Operational", "outputName": "WinRM_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.smbclient-connectivity", "channel": "Microsoft-Windows-SMBClient/Connectivity", "outputName": "SMBClient_Connectivity_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.smbclient-security", "channel": "Microsoft-Windows-SMBClient/Security", "outputName": "SMBClient_Security_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.smbserver", "channel": "Microsoft-Windows-SMBServer/Operational", "outputName": "SMBServer_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.code-integrity", "channel": "Microsoft-Windows-CodeIntegrity/Operational", "outputName": "CodeIntegrity_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.applocker-exe", "channel": "Microsoft-Windows-AppLocker/EXE and DLL", "outputName": "AppLocker_EXE_DLL_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.applocker-script", "channel": "Microsoft-Windows-AppLocker/MSI and Script", "outputName": "AppLocker_MSI_Script_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.driver-frameworks", "channel": "Microsoft-Windows-DriverFrameworks-UserMode/Operational", "outputName": "DriverFrameworks_UserMode_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.partition", "channel": "Microsoft-Windows-Partition/Diagnostic", "outputName": "Partition_Diagnostic_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.sysmon", "channel": "Microsoft-Windows-Sysmon/Operational", "outputName": "Sysmon_Operational_recent.evtx", "required": false, "windowDays": 1 }
+      ]
+    },
+    "Deep": {
+      "securityCore": { "queryId": "security.core", "channel": "Security", "outputName": "Security_core_recent.evtx", "required": true, "eventIds": [1102, 4616, 4624, 4625, 4648, 4657, 4663, 4672, 4688, 4697, 4698, 4699, 4700, 4701, 4702, 4719, 4720, 4722, 4724, 4725, 4726, 4728, 4732, 4735, 4738, 4756, 4776, 4798, 4799, 5140, 5145, 5156, 5157], "windowDays": 7 },
+      "securityLogons": { "queryId": "security.logons", "channel": "Security", "outputName": "Security_logons_recent.evtx", "required": true, "eventIds": [4624, 4625, 4634, 4647], "maximumLookbackDays": 30, "windowDays": 3 },
+      "priorityQueries": [
+        { "queryId": "system.priority", "channel": "System", "outputName": "System_priority_events.evtx", "required": true, "eventIds": [104, 6005, 6006, 6008, 1074, 7034, 7035, 7036, 7040, 7045], "windowDays": 7 }
+      ],
+      "channels": [
+        { "queryId": "channel.system", "channel": "System", "outputName": "System_recent.evtx", "required": true, "windowDays": 7 },
+        { "queryId": "channel.application", "channel": "Application", "outputName": "Application_recent.evtx", "required": true, "windowDays": 7 },
+        { "queryId": "channel.windows-powershell", "channel": "Windows PowerShell", "outputName": "Windows_PowerShell_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.powershell-operational", "channel": "Microsoft-Windows-PowerShell/Operational", "outputName": "PowerShell_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.defender", "channel": "Microsoft-Windows-Windows Defender/Operational", "outputName": "Defender_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.taskscheduler", "channel": "Microsoft-Windows-TaskScheduler/Operational", "outputName": "TaskScheduler_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.wmi", "channel": "Microsoft-Windows-WMI-Activity/Operational", "outputName": "WMI_Activity_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.bits", "channel": "Microsoft-Windows-Bits-Client/Operational", "outputName": "BITS_Client_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.dns-client", "channel": "Microsoft-Windows-DNS-Client/Operational", "outputName": "DNS_Client_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.network-profile", "channel": "Microsoft-Windows-NetworkProfile/Operational", "outputName": "NetworkProfile_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.wlan", "channel": "Microsoft-Windows-WLAN-AutoConfig/Operational", "outputName": "WLAN_AutoConfig_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.firewall", "channel": "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", "outputName": "Windows_Firewall_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-server", "channel": "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "outputName": "RDP_RemoteConnectionManager_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-session", "channel": "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational", "outputName": "RDP_LocalSessionManager_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-client", "channel": "Microsoft-Windows-TerminalServices-RDPClient/Operational", "outputName": "RDP_Client_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.rdp-core", "channel": "Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational", "outputName": "RDP_CoreTS_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.winrm", "channel": "Microsoft-Windows-WinRM/Operational", "outputName": "WinRM_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.smbclient-connectivity", "channel": "Microsoft-Windows-SMBClient/Connectivity", "outputName": "SMBClient_Connectivity_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.smbclient-security", "channel": "Microsoft-Windows-SMBClient/Security", "outputName": "SMBClient_Security_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.smbserver", "channel": "Microsoft-Windows-SMBServer/Operational", "outputName": "SMBServer_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.code-integrity", "channel": "Microsoft-Windows-CodeIntegrity/Operational", "outputName": "CodeIntegrity_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.applocker-exe", "channel": "Microsoft-Windows-AppLocker/EXE and DLL", "outputName": "AppLocker_EXE_DLL_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.applocker-script", "channel": "Microsoft-Windows-AppLocker/MSI and Script", "outputName": "AppLocker_MSI_Script_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.driver-frameworks", "channel": "Microsoft-Windows-DriverFrameworks-UserMode/Operational", "outputName": "DriverFrameworks_UserMode_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.partition", "channel": "Microsoft-Windows-Partition/Diagnostic", "outputName": "Partition_Diagnostic_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.sysmon", "channel": "Microsoft-Windows-Sysmon/Operational", "outputName": "Sysmon_Operational_recent.evtx", "required": false, "windowDays": 1 },
+        { "queryId": "channel.ntlm", "channel": "Microsoft-Windows-NTLM/Operational", "outputName": "NTLM_Operational_recent.evtx", "required": false, "windowDays": 7 },
+        { "queryId": "channel.capi2", "channel": "Microsoft-Windows-CAPI2/Operational", "outputName": "CAPI2_Operational_recent.evtx", "required": false, "windowDays": 7 }
+      ]
+    }
+  }
+}

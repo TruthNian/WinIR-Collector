@@ -24,7 +24,7 @@ Use this checklist before changing WinIR Collector from private to public.
   security reports.
 - [ ] Enable repository security features appropriate to the chosen GitHub plan,
   including secret scanning and push protection where available.
-- [ ] Verify that .gitignore still blocks generated evidence and temporary
+- [x] Verify that .gitignore still blocks generated evidence and temporary
   collection output.
 
 ## Technical quality
@@ -32,9 +32,9 @@ Use this checklist before changing WinIR Collector from private to public.
 - [ ] Confirm the validation workflow is green on the intended release commit.
 - [ ] Test the collector in an authorized Windows lab using supported PowerShell
   versions and both external-drive and emergency system-volume modes.
-- [ ] Review all user-facing defaults, capacity limits, privacy-sensitive
+- [x] Review all user-facing defaults, capacity limits, privacy-sensitive
   switches, output paths, and documentation examples.
-- [ ] Confirm both README files, comment-based help, CHANGELOG.md, and
+- [x] Confirm both README files, comment-based help, CHANGELOG.md, and
   SECURITY.md match the release behavior.
 
 ## Community readiness

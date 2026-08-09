@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winir-collector.local/schemas/checkpoint-1.0.0.json",
+  "title": "WinIR atomic acquisition checkpoint",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "caseId",
+    "computerName",
+    "runStamp",
+    "runNonce",
+    "collectionStartUtc",
+    "configurationHash",
+    "collectorVersion",
+    "collectorSourceCommit",
+    "sequence",
+    "resumeAttempt",
+    "updatedUtc",
+    "status",
+    "currentStage",
+    "completedStages",
+    "writerOffsets",
+    "state"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "runId": { "type": "string", "minLength": 1 },
+    "caseId": { "type": "string", "minLength": 1 },
+    "computerName": { "type": "string", "minLength": 1 },
+    "runStamp": { "type": "string", "pattern": "^[0-9]{8}_[0-9]{6}$" },
+    "runNonce": { "type": "string", "pattern": "^[a-f0-9]{8}$" },
+    "collectionStartUtc": { "type": "string", "format": "date-time" },
+    "configurationHash": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+    "collectorVersion": { "type": "string", "minLength": 1 },
+    "collectorSourceCommit": { "type": "string", "minLength": 1 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "resumeAttempt": { "type": "integer", "minimum": 0 },
+    "updatedUtc": { "type": "string", "format": "date-time" },
+    "status": {
+      "enum": ["InProgress", "Interrupted", "AcquisitionComplete"]
+    },
+    "currentStage": { "type": "string" },
+    "completedStages": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "writerOffsets": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "state": {
+      "type": "object",
+      "required": ["scalars", "maps", "arrays", "sourceCoverageById"]
+    }
+  }
+}

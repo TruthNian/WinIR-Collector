@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "1.0.0",
+  "policyId": "winir-candidate-policy-2026.08",
+  "description": "Explainable candidate prioritization policy for WinIR Collector v0.1.3.",
+  "signals": [
+    { "signalId": "ExplicitHashIndicator", "weight": 130, "explanation": "The collected or source hash matches an operator-supplied indicator.", "evidenceBasis": "case IOC" },
+    { "signalId": "ExplicitFileNameIndicator", "weight": 120, "explanation": "The leaf file name matches an operator-supplied indicator.", "evidenceBasis": "case IOC" },
+    { "signalId": "IndicatorConnectedProcessExecutable", "weight": 110, "explanation": "The executable owns a connection matching a prioritized case indicator.", "evidenceBasis": "process-network join" },
+    { "signalId": "WmiPersistence", "weight": 80, "explanation": "The file is referenced by a permanent WMI event consumer.", "evidenceBasis": "WMI subscription" },
+    { "signalId": "UnsignedServiceDll", "weight": 70, "explanation": "An unsigned or unverifiable DLL is referenced by a service.", "evidenceBasis": "service configuration and Authenticode" },
+    { "signalId": "ShellWrappedServicePayload", "weight": 70, "explanation": "A service command uses a shell wrapper to launch a secondary payload.", "evidenceBasis": "structured service command" },
+    { "signalId": "StartupOrTaskHighRiskPath", "weight": 55, "explanation": "A startup or task reference targets a user-writable or unusual path.", "evidenceBasis": "persistence reference and path class" },
+    { "signalId": "HighRiskWritablePath", "weight": 45, "explanation": "The file is located in a high-risk user-writable execution path.", "evidenceBasis": "path class" },
+    { "signalId": "LoadedByIndicatorConnectedProcess", "weight": 35, "explanation": "The module is loaded by a process connected to a prioritized indicator.", "evidenceBasis": "module-process-network join" },
+    { "signalId": "RandomLikeName", "weight": 35, "explanation": "The file name has a random-like shape associated with transient payloads.", "evidenceBasis": "name heuristic" },
+    { "signalId": "UnsignedOrUnknown", "weight": 20, "explanation": "Authenticode trust is absent, invalid, or could not be established.", "evidenceBasis": "Authenticode" },
+    { "signalId": "NonStandardPath", "weight": 20, "explanation": "The path is outside normal protected installation locations.", "evidenceBasis": "path class" },
+    { "signalId": "NetworkActiveProcess", "weight": 10, "explanation": "The executable belongs to a process with an active network endpoint.", "evidenceBasis": "process-network join" },
+    { "signalId": "PersistenceReference", "weight": 10, "explanation": "The file is referenced by a persistence mechanism.", "evidenceBasis": "persistence inventory" },
+    { "signalId": "ProcessExecutable", "weight": 5, "explanation": "The file is the image of a live process.", "evidenceBasis": "live process inventory" },
+    { "signalId": "LoadedModule", "weight": 5, "explanation": "The file is loaded into a live process.", "evidenceBasis": "live module inventory" },
+    { "signalId": "CommunicationRuntime", "weight": -25, "explanation": "The file is a common runtime component inside a communication application and is down-ranked unless corroborated.", "evidenceBasis": "application path class" },
+    { "signalId": "ValidThirdPartySignature", "weight": -10, "explanation": "The file has a valid non-Microsoft Authenticode signature.", "evidenceBasis": "Authenticode" },
+    { "signalId": "ValidMicrosoftSignature", "weight": -25, "explanation": "The file has a valid Microsoft Authenticode signature.", "evidenceBasis": "Authenticode" }
+  ],
+  "tiers": {
+    "criticalMinimum": 100,
+    "highMinimum": 65,
+    "uncertainMinimum": 25
+  },
+  "profiles": {
+    "Quick": {
+      "candidateBudgetFraction": 0.06,
+      "candidateBudgetCapMiB": 320,
+      "candidateBudgetFloorMiB": 64,
+      "uncertaintyFraction": 0.15,
+      "enumerationMultiplier": 0.6
+    },
+    "Standard": {
+      "candidateBudgetFraction": 0.10,
+      "candidateBudgetCapMiB": 640,
+      "candidateBudgetFloorMiB": 64,
+      "uncertaintyFraction": 0.20,
+      "enumerationMultiplier": 1.0
+    },
+    "Deep": {
+      "candidateBudgetFraction": 0.20,
+      "candidateBudgetCapMiB": 1536,
+      "candidateBudgetFloorMiB": 128,
+      "uncertaintyFraction": 0.25,
+      "enumerationMultiplier": 2.0
+    }
+  }
+}

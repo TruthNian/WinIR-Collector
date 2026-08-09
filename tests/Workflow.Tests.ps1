@@ -1,0 +1,43 @@
+$repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$workflowDirectory = Join-Path $repositoryRoot '.github\workflows'
+
+Describe 'GitHub workflow integrity and evidence boundaries' {
+    It 'pins every referenced action to an immutable full commit identity' {
+        $workflowFiles = @(Get-ChildItem -LiteralPath $workflowDirectory -File -Filter '*.yml')
+        $workflowFiles.Count | Should Be 3
+        foreach ($workflowFile in $workflowFiles) {
+            $text = [IO.File]::ReadAllText($workflowFile.FullName)
+            $usesLines = @([regex]::Matches($text, '(?m)^\s*uses:\s*[^\r\n]+$'))
+            $pinnedLines = @([regex]::Matches($text, '(?m)^\s*uses:\s*[^@\s]+@[a-f0-9]{40}(?:\s+#\s*[^\r\n]+)?\s*$'))
+            $usesLines.Count | Should BeGreaterThan 0
+            $pinnedLines.Count | Should Be $usesLines.Count
+        }
+    }
+
+    It 'uses the current attestation permission model and release subject set' {
+        $text = [IO.File]::ReadAllText((Join-Path $workflowDirectory 'release.yml'))
+        $text | Should Match '(?m)^\s*id-token:\s*write\s*$'
+        $text | Should Match '(?m)^\s*attestations:\s*write\s*$'
+        $text | Should Match '(?m)^\s*artifact-metadata:\s*write\s*$'
+        $text | Should Match 'actions/attest@[a-f0-9]{40}'
+        $text | Should Not Match 'attest-build-provenance@'
+        foreach ($subject in @('WinIR-Collector-\*\.zip', 'WinIR-Collector-\*\.ps1', 'WinIR-Collector-\*\.provenance\.json', 'SHA256SUMS')) {
+            $text | Should Match $subject
+        }
+    }
+
+    It 'keeps authorized lab uploads sanitized and sensitive evidence ephemeral' {
+        $text = [IO.File]::ReadAllText((Join-Path $workflowDirectory 'platform-matrix.yml'))
+        foreach ($label in @('win10', 'win11', 'server2019', 'server2022', 'server2025')) {
+            $text | Should Match ("runner: \[[^\]]*{0}[^\]]*\]" -f $label)
+        }
+        $text | Should Match '(?m)^\s*if:\s*always\(\)\s*$'
+        $text | Should Match 'winir-platform-\$\{\{ matrix\.name \}\}\.json'
+        $text | Should Match 'winir-e2e-\$\{\{ matrix\.name \}\}\.json'
+        $text | Should Match 'Complete-WinIREndToEndCleanup\.ps1'
+        $text | Should Match 'winir-cleanup-\$\{\{ matrix\.name \}\}\.json'
+        $text | Should Match 'environment:\s*winir-authorized-lab'
+        $text | Should Not Match 'KeepSensitiveEvidence'
+        $text | Should Not Match '(?im)^\s*path:.*\.(zip|evtx|reg|dmp)\s*$'
+    }
+}

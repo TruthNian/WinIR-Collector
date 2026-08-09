@@ -6,6 +6,99 @@ The project follows semantic versioning while it is pre-1.0: breaking changes
 increment the minor version, and backward-compatible fixes increment the patch
 version.
 
+## [0.1.3] - 2026-08-09
+
+### Added
+
+- Source-level coverage protocol with stable source identities, conservative
+  terminal states, truthful objective aggregation, and explicit `NotRequested`
+  and `NotApplicable` outcomes.
+- One final status model binding acquisition, ZIP verification, external receipt,
+  console output, and process exit code.
+- Correct Windows native argument encoding with randomized round-trip coverage,
+  plus Job Object process-tree containment and forced timeout cleanup.
+- Stable IOC identities, Unicode IDN normalization, IPv4/IPv6 endpoint handling,
+  derivation provenance, and fail-safe role/confidence conflict reporting.
+- Snapshot-coherent multi-file artifact sets with `ArtifactSetId`, `SnapshotId`,
+  consistency mode, and live-source divergence evidence.
+- NTFS provenance including volume/file identity, four timestamps, owner/SDDL,
+  hard-link count, sparse/compressed/encrypted/reparse flags, reparse tag, and
+  alternate data stream preservation.
+- Order-resistant, seeded stratified discovery and an explainable versioned
+  candidate policy with protected uncertainty budgets.
+- Atomic, configuration-bound checkpoints with exact writer rollback, committed
+  file re-hashing, resume, and an early volatile evidence capsule.
+- Versioned event-query, sensitive-data, capability, collector-contract, package,
+  coverage, receipt, artifact-set, checkpoint, and release-provenance schemas.
+- Structured service, task, startup, driver, WMI, shell-wrapper, LOLBin, encoded
+  PowerShell, fileless, and unquoted-service-path reference parsing.
+- Optional expanded process-token, named-pipe, mitigation, WSL/container,
+  browser-extension, remote-management, and developer/cloud evidence contracts.
+- Independent read-only package verifier and bounded offline analyzer producing
+  facts, inferences, unknowns, timeline, relationships, gaps, safe previews, and
+  STIX 2.1 exports without extracting raw evidence.
+- Trusted-local JSON-schema enforcement with exact embedded-schema binding,
+  strict JSON types/fields, portable archive paths, and typed hash catalogs.
+- Deterministic release builder, signed `SHA256SUMS`, SSH allowed-signers trust,
+  offline release verifier, signed-tag release workflow, and OIDC provenance
+  attestation workflow.
+- Windows 10/11 and Server 2019/2022/2025 authorized-lab workflow that runs the
+  single-file collector, independent verifier, offline analyzer, child/VSS leak
+  checks, and default sensitive-evidence cleanup.
+- Immutable full-commit pins for every GitHub Action dependency, including the
+  current artifact-attestation permission model.
+- A nonce-bound interrupted-lab recovery tool and `always()` matrix step that
+  reconciles collector VSS ledgers before exact marker-checked evidence cleanup.
+
+### Changed
+
+- Candidate, communication metadata, authorized communication content, and
+  finalization capacity now use separate protected reserves under one hard total
+  ceiling.
+- Database-family reads use one selected snapshot view for bytes, magic checks,
+  provenance, and ADS instead of mixing live and snapshot paths.
+- Custom candidate, sensitive-data, and event policies fail closed unless their
+  detached CMS signer is explicitly pinned or a recorded emergency exception is
+  supplied.
+- The final external receipt may be CMS-signed and can be independently verified
+  with both certificate and thumbprint pins.
+- The collector is distributed from modular source while release builds remain a
+  self-contained single PowerShell file with byte-equivalent embedded functions,
+  policies, schemas, and source identity.
+
+### Fixed
+
+- Windows PowerShell 5.1 generic-list array binding failure during the initial
+  checkpoint (`Argument types do not match`).
+- Legitimately empty stratified discovery sets no longer cause parameter-binding
+  failures across persistence, execution-history, Defender, and recent-file
+  collection.
+- Empty Windows persistence commands now produce zero references instead of a
+  stage failure.
+- Single-file builds now create the embedded-schema destination before writing
+  package protocol documents.
+
+### Verification
+
+- The complete local suite passed 123/123 with no skip; PSScriptAnalyzer
+  reported no issue, all 42 PowerShell files parsed, all protocol JSON and
+  workflow YAML parsed, and every public parameter was covered by help and both
+  README files.
+- 64-bit elevated Windows 10 Pro build 19045 platform probe: 31 capabilities and
+  17 collector plans produced valid machine-readable results.
+- Real single-file Quick acquisition: 12/12 executed stages succeeded, four
+  optional stages were explicitly `NotRequested`, no isolated operation failed,
+  no collection error remained, all collector-created VSS snapshots were removed,
+  and the independent verifier accepted all 2,121 ZIP entries.
+- The offline analyzer independently verified a real package and generated 87
+  derived files including 8,043 normalized timeline records.
+- After trusted-schema binding and interrupted-run registration were enabled,
+  the reusable E2E harness passed another real Quick run: 12/12 executed stages
+  succeeded; operation, collection, parameter-contract, child-process, and
+  residual-VSS failure counts were all zero; 2,120 entries and 647,738,794
+  uncompressed bytes were verified; 90 derived analysis files were generated;
+  the registration was removed; and sensitive evidence was deleted.
+
 ## [0.1.2] - 2026-08-03
 
 ### Added

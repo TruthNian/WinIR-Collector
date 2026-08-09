@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "1.0.0",
+  "protocolId": "winir-evidence-package-protocol",
+  "compatibilityMode": "ExactVersionOnly",
+  "components": [
+    { "component": "PackageDescriptor", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "FinalReceipt", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "CoverageLedger", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "ArtifactSets", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "Checkpoint", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "CapabilityMatrix", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "CollectorContracts", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "CandidatePolicy", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "SensitiveDataPolicy", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "EventProfile", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] },
+    { "component": "EventQueryCoverage", "writeVersion": "1.0.0", "readVersions": ["1.0.0"] }
+  ],
+  "migrationPolicy": {
+    "unknownVersionAction": "Reject",
+    "futureVersionAction": "Reject",
+    "lossyMigrationAllowed": false,
+    "originalPackageMutationAllowed": false,
+    "derivedMigrationLocation": "ExternalOnly",
+    "rule": "A reader accepts only an explicitly listed exact version. A future reader may add an external, hash-bound migration adapter, but must never rewrite the evidence package or silently reinterpret an unknown field or state."
+  }
+}

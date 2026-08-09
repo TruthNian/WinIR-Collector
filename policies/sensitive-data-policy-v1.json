@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "1.0.0",
+  "policyId": "winir-sensitive-data-policy-2026.08",
+  "description": "Built-in least-privilege scope policy. Sensitive classes remain gated by explicit collector parameters; this policy further limits users, applications, classes, and time windows.",
+  "rules": [
+    {
+      "ruleId": "browser-navigation",
+      "dataClass": "BrowserNavigation",
+      "allowed": true,
+      "userSidPatterns": ["S-1-5-21-*", "S-1-12-1-*", "UNKNOWN"],
+      "applications": ["Chrome", "Edge", "Brave", "Chromium", "360Chrome", "360ChromeX", "QQBrowser", "Firefox", "WebCache"],
+      "maximumLookbackDays": 3650,
+      "timeScopeMethod": "ContainerSelectedByLastWriteUtc",
+      "justification": "Browser navigation and download history is core delivery-path evidence but remains bound to discovered non-special user profiles."
+    },
+    {
+      "ruleId": "browser-extension-code",
+      "dataClass": "BrowserExtensionCode",
+      "allowed": true,
+      "userSidPatterns": ["S-1-5-21-*", "S-1-12-1-*", "UNKNOWN"],
+      "applications": ["Chrome", "Edge", "Brave", "Firefox"],
+      "maximumLookbackDays": 3650,
+      "timeScopeMethod": "ContainerSelectedByLastWriteUtc",
+      "justification": "Deep-profile extension code supports persistence and execution analysis; collection remains per user and browser, bounded, renamed as inert evidence, and excluded from automatic previews."
+    },
+    {
+      "ruleId": "communication-metadata-delivery",
+      "dataClass": "CommunicationMetadata",
+      "allowed": true,
+      "userSidPatterns": ["S-1-5-21-*", "S-1-12-1-*", "UNKNOWN"],
+      "applications": ["Feishu_Lark", "WeChat", "WeChatFiles", "xwechat_files", "WeChatCustomPath"],
+      "maximumLookbackDays": 365,
+      "timeScopeMethod": "FileLastWriteUtc",
+      "justification": "Metadata and delivered-file candidates are allowed only when messaging collection is explicitly requested."
+    },
+    {
+      "ruleId": "communication-content",
+      "dataClass": "CommunicationContent",
+      "allowed": true,
+      "userSidPatterns": ["S-1-5-21-*", "S-1-12-1-*", "UNKNOWN"],
+      "applications": ["Feishu_Lark", "WeChat", "WeChatFiles", "xwechat_files", "WeChatCustomPath"],
+      "maximumLookbackDays": 90,
+      "timeScopeMethod": "FileLastWriteUtc",
+      "justification": "Message databases may contain private content or tokens and require the separate sensitive-data request flag."
+    },
+    {
+      "ruleId": "windows-notification-content",
+      "dataClass": "NotificationContent",
+      "allowed": true,
+      "userSidPatterns": ["S-1-5-21-*", "S-1-12-1-*", "UNKNOWN"],
+      "applications": ["WindowsNotifications"],
+      "maximumLookbackDays": 90,
+      "timeScopeMethod": "FileLastWriteUtc",
+      "justification": "Notification databases can contain private message previews and share the sensitive messaging gate."
+    },
+    {
+      "ruleId": "credential-registry-hives",
+      "dataClass": "CredentialRegistry",
+      "allowed": true,
+      "userSidPatterns": ["SYSTEM"],
+      "applications": ["WindowsRegistry"],
+      "maximumLookbackDays": 0,
+      "timeScopeMethod": "NotApplicable",
+      "justification": "SAM and SECURITY are credential-related evidence and require the explicit sensitive-registry request flag."
+    }
+  ]
+}

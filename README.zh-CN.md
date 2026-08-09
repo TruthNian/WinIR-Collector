@@ -6,7 +6,16 @@
 
 主入口：`Invoke-WinIRCollector.ps1`
 
-当前版本：`0.1.2`
+当前版本：`0.1.3`
+
+v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本、统一最终状态、
+原子检查点与恢复、同一 VSS 快照内的多文件证据集、NTFS 文件身份与 ADS/ACL
+元数据、版本化采集策略、Job Object 子进程树约束、可独立验证的证据包、可离线
+认证的发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见
+[v0.1.3 架构文档](docs/V0.1.3_ARCHITECTURE.md)、
+[工程需求矩阵](docs/V0.1.3_REQUIREMENTS.md)和
+[发布验证指南](docs/RELEASE_VERIFICATION.md)。[验证记录](docs/V0.1.3_VALIDATION.md)
+明确区分本机实际观察结果与尚未运行的外部平台门禁。
 
 ## 下载与安装
 
@@ -15,8 +24,10 @@
 离线采集所需的文档。自动生成的 **Source code** 压缩包是面向开发者的仓库快照；
 普通使用者应优先选择版本化 ZIP。
 
-解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将压缩包传到取证主机
-前，请先核对 Release 说明中的 SHA-256 值。
+解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机
+前，应使用独立保存的 SSH allowed-signers 文件验证签名后的 `SHA256SUMS`，再运行
+`tools\Verify-WinIRRelease.ps1`。来自同一不可信下载位置的哈希只能发现损坏，不能
+认证发布者。
 
 ## 项目状态与开源准备
 
@@ -111,6 +122,8 @@ WinIR Collector 目前是私有的版本化发布，采用
 
 - 使用 64 位 Windows PowerShell 5.1 或更高版本；
 - 使用管理员权限；
+- 支持基线为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，
+  以及 Windows Server 2019/2022/2025；每项能力仍会独立探测并写入包中；
 - 优先输出到 NTFS/exFAT 外置取证盘；
 - 先采集、后查杀；不要在采集前重启或运行样本；
 - 脚本默认拒绝 UNC、映射驱动器、重解析点路径和系统盘输出。
@@ -233,6 +246,26 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 | `-MaxTotalMB <MiB>` | `int`；默认 `6144`；范围 `2048–8192` | **未压缩 staging** 的总预算，而不是最终 ZIP 的保证大小。脚本会预留最终封装空间并记录因预算跳过的项目。FAT/FAT32 输出盘只能使用 `2048–3072` MiB；若输出在系统盘且未使用高影响覆盖，实际预算会被压低到 2048 MiB。示例：`-MaxTotalMB 4096`。 |
 | `-MaxRuntimeMinutes <分钟>` | `int`；默认 `120`；范围 `15–480` | 最佳努力的采集时间边界。受控枚举器和本机子进程会在截止时间停止；被阻塞的 Windows 提供程序、文件读取、哈希、ZIP 创建或 ZIP 校验仍可能使实际墙钟时间略超出。系统盘低影响模式会把实际运行边界压低到 60 分钟。示例：`-MaxRuntimeMinutes 90`。 |
 
+#### 配置档、检查点、策略信任与回执签名
+
+| 参数 | 类型 / 默认值 | 含义与用法 |
+| --- | --- | --- |
+| `-CollectionProfile <Quick|Standard|Deep>` | `string`；默认 `Standard` | 选择版本化的事件、候选枚举及可选采集器计划。Quick 追求低影响；Standard 增加扩展易失执行上下文；Deep 还会请求扩展平台证据和更大的有界发现范围。实际策略文档及哈希会随包保存。 |
+| `-ResumeFrom <staging 路径>` | `string`；默认空 | 从明确指定的 WinIR 中断 staging 恢复。脚本先验证配置绑定和已提交证据哈希，删除未提交文件、截断各日志写入尾部，再重新执行被中断阶段。不得把任意目录传给该参数。 |
+| `-ReceiptSigningCertificateThumbprint <指纹>` | `string`；默认空 | ZIP 验证完成后，用具有私钥的证书为权威外部 `.receipt.json` 创建分离 CMS 签名。未签名回执仍有完整性绑定，但不能认证操作方。 |
+| `-ReceiptSigningCertificateStoreLocation <CurrentUser|LocalMachine>` | `string`；默认 `CurrentUser` | 选择回执签名证书所在存储区；独立验证时应固定预期证书或指纹。 |
+| `-CandidatePolicyPath <路径>` | `string`；默认内置策略 | 使用本地 v1 候选排序策略。自定义策略默认必须提供分离签名并固定签名者。 |
+| `-CandidatePolicySignaturePath <路径>` | `string`；默认空 | `-CandidatePolicyPath` 的分离 CMS 签名。 |
+| `-TrustedPolicySignerThumbprint <指纹[]>` | `string[]`；默认空 | 自定义候选、敏感数据及事件策略允许的显式证书指纹固定值；仅“签名有效”并不等于可信。 |
+| `-TrustedPolicySignerCertificatePath <路径[]>` | `string[]`；默认空 | 用于固定自定义策略签名者的本地证书文件。 |
+| `-AllowUnsignedCustomPolicy` | `switch`；默认关闭 | 允许未签名候选策略的应急例外；例外会写入包元数据，不应作为常规流程。 |
+| `-SensitiveDataPolicyPath <路径>` | `string`；默认内置策略 | 使用本地 v1 敏感数据策略，按请求层、用户 SID、应用、数据类别和最大回溯期封闭式决策。 |
+| `-SensitiveDataPolicySignaturePath <路径>` | `string`；默认空 | `-SensitiveDataPolicyPath` 的分离 CMS 签名。 |
+| `-AllowUnsignedSensitiveDataPolicy` | `switch`；默认关闭 | 允许未签名敏感数据策略的已记录应急例外；它不会绕过策略本身的拒绝决定。 |
+| `-EventProfilePath <路径>` | `string`；默认内置配置 | 使用本地 v1 事件查询配置；查询 ID、通道、输出名、必需标志、时间窗、尝试与终态覆盖均可机读。 |
+| `-EventProfileSignaturePath <路径>` | `string`；默认空 | `-EventProfilePath` 的分离 CMS 签名。 |
+| `-AllowUnsignedEventProfile` | `switch`；默认关闭 | 允许未签名事件配置的已记录应急例外。 |
+
 #### 调查指标
 
 | 参数 | 类型 / 默认值 | 含义与用法 |
@@ -252,7 +285,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 | 参数 | 类型 / 默认值 | 含义与用法 |
 | --- | --- | --- |
-| `-DisableVssFallback` | `switch`；默认关闭（即默认启用 VSS 回退） | 默认情况下，普通共享读取和 ESE 复制方式因文件锁定失败后，脚本才会按需创建临时 VSS 快照以重试读取，并在完成前删除由本脚本创建的快照，操作记录写入 `99_Logs\vss_operations.tsv`。传入此开关会完全禁用该回退，适用于禁止创建快照的环境；被锁文件可能因此只留下失败记录。 |
+| `-DisableVssFallback` | `switch`；默认关闭（即默认启用 VSS） | 在支持时，多文件数据库证据集会固定到同一个临时 VSS 快照；普通共享读取和 ESE 复制因锁定失败的单文件也可使用 VSS。包中记录快照 ID 与一致性模式，且封装前必须删除脚本创建的全部快照。传入此开关会禁用这些路径。 |
 | `-KeepStaging` | `switch`；默认关闭 | 成功生成并验证 ZIP 后，默认会清理 staging；传入该开关可保留解包前的工作目录，位置为 `<OutputDirectory>\.WinIRCollector_Staging\...`，方便逐文件复核或排障。采集/封装失败时 staging 通常也会自动保留。示例：`-KeepStaging`。 |
 | `-AllowSystemVolumeOutput` | `switch`；默认关闭 | 明确允许把 staging 和输出包写到正在检查的 Windows 系统卷（通常为 C:）。这是应急选项：未同时使用高影响覆盖时，脚本进入低影响模式，实际总预算最多 2048 MiB、实际运行边界最多 60 分钟，并拒绝消息证据层。示例：`-OutputDirectory "$env:USERPROFILE\Desktop\ForensicEvidence" -AllowSystemVolumeOutput`。 |
 | `-AllowHighImpactSystemVolumeCollection` | `switch`；默认关闭 | 仅在输出位于系统卷时有意义。它解除低影响模式对容量、运行时间和消息采集的压低，恢复你指定的 `MaxTotalMB` 与 `MaxRuntimeMinutes`。代价是更多系统盘写入、时间线噪声、Defender 扫描与对现场的影响；仅在没有外置盘且已获明确授权时使用。必须与 `-AllowSystemVolumeOutput` 搭配。 |
@@ -320,7 +353,8 @@ file_name,payload.exe,watch,low,Analyst hypothesis
 
 - `Completed within configured live-triage limits`：关键阶段在配置边界内完成。
 - `COMPLETED_WITH_BOUNDS`：所有通用核心目标完成，但操作人员显式请求的可选敏感数据达到文件数或容量边界；最终 ZIP 仍成功，进程返回码为 0。
-- `PARTIAL`：关键阶段失败、关键文件缺失、必收候选未采集、精确日志区间缺失或最终一致性校验失败。
+- `PARTIAL`：关键阶段失败、关键文件缺失、必收候选未采集、精确日志区间缺失或最终一致性校验失败；如果部分证据包本身验证成功，进程返回码为 2。
+- 返回码 3 表示最终封装、包验证或外部回执发布失败；早期采集成功不能覆盖该结果。
 - `skipped_artifacts.tsv`：既包含预期边界，也包含需要分析人员补采的项目；必须结合 `MarksPartial`、分类和原因判断。
 - `collection_objectives.csv`：直接说明各分析目标是否成功、部分、缺失或超出脚本范围，以及缺失后不能可靠回答的问题。
 - `stage_results.csv` 和 `operation_results.csv`：区分整个阶段失败与单一用户/目录失败；一个目录失败不会停止后续目标。
@@ -338,6 +372,9 @@ file_name,payload.exe,watch,low,Analyst hypothesis
 
 - `CASE_HOST_TIME_NONCE.zip`
 - `CASE_HOST_TIME_NONCE.zip.sha256.txt`
+- `CASE_HOST_TIME_NONCE.zip.receipt.json`
+- `CASE_HOST_TIME_NONCE.zip.receipt.json.sha256.txt`
+- 配置回执签名时额外生成分离的 `.receipt.json.p7s`
 - 可选保留的 `.WinIRCollector_Staging`
 
 校验：
@@ -345,6 +382,25 @@ file_name,payload.exe,watch,low,Analyst hypothesis
 ```powershell
 Get-FileHash -Algorithm SHA256 "E:\ForensicEvidence\IR-....zip"
 Get-Content "E:\ForensicEvidence\IR-....zip.sha256.txt"
+```
+
+随后运行独立协议验证器；若流程要求认证采集回执，应同时配置签名者固定值并加入
+`-RequireSignedReceipt -RequirePinnedSigner`：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ".\tools\Verify-WinIRPackage.ps1" `
+  -ZipPath "E:\ForensicEvidence\IR-....zip"
+```
+
+离线生成时间线、关系、覆盖缺口、STIX 与安全预览；该过程只读打开原始 ZIP，
+不会修改或把原始证据解包到分析目录：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ".\tools\Analyze-WinIRPackage.ps1" `
+  -ZipPath "E:\ForensicEvidence\IR-....zip" `
+  -OutputDirectory "E:\Analysis\IR-host"
 ```
 
 `00_Metadata\package_file_hashes.tsv` 覆盖 ZIP 内除该目录文件自身之外的所有普通文件。脚本在创建 ZIP 时仍会单独校验该目录条目；外部 `.zip.sha256.txt` 覆盖整个 ZIP，包括目录文件本身。

@@ -30,8 +30,21 @@ function Invoke-WinIRReleaseNativeProcess {
         [Parameter(Mandatory = $true)][string]$FilePath,
         [string[]]$ArgumentList = @(),
         [string]$StandardInputText = '',
+        [AllowNull()][byte[]]$StandardInputBytes = $null,
         [int]$TimeoutSeconds = 60
     )
+
+    $hasByteInput = ($null -ne $StandardInputBytes) -and ($StandardInputBytes.Length -gt 0)
+    if ($hasByteInput -and (-not [string]::IsNullOrEmpty($StandardInputText))) {
+        throw 'Native release process input must be supplied as text or bytes, not both.'
+    }
+    [byte[]]$inputBytes = @()
+    if ($hasByteInput) {
+        $inputBytes = $StandardInputBytes
+    }
+    elseif (-not [string]::IsNullOrEmpty($StandardInputText)) {
+        $inputBytes = (New-Object Text.UTF8Encoding($false)).GetBytes($StandardInputText)
+    }
 
     $startInfo = New-Object Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
@@ -45,10 +58,12 @@ function Invoke-WinIRReleaseNativeProcess {
     $process.StartInfo = $startInfo
     try {
         if (-not $process.Start()) { throw "Unable to start native release process: $FilePath" }
-        if (-not [string]::IsNullOrEmpty($StandardInputText)) {
-            $process.StandardInput.Write($StandardInputText)
+        $standardInputStream = $process.StandardInput.BaseStream
+        if ($inputBytes.Length -gt 0) {
+            $standardInputStream.Write($inputBytes, 0, $inputBytes.Length)
         }
-        $process.StandardInput.Close()
+        $standardInputStream.Flush()
+        $standardInputStream.Close()
         $stdoutTask = $process.StandardOutput.ReadToEndAsync()
         $stderrTask = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
@@ -188,8 +203,8 @@ function Test-WinIRSshFileSignature {
     }
     if ($SignerIdentity -notmatch '^[A-Za-z0-9@._+-]{1,254}$') { throw 'SSH signer identity is invalid.' }
     $sshKeygen = (Get-Command ssh-keygen.exe -ErrorAction Stop).Source
-    $content = [IO.File]::ReadAllText($resolvedPath, (New-Object Text.UTF8Encoding($false, $true)))
-    $result = Invoke-WinIRReleaseNativeProcess -FilePath $sshKeygen -ArgumentList @('-Y', 'verify', '-f', $resolvedAllowedSignersPath, '-I', $SignerIdentity, '-n', $Namespace, '-s', $resolvedSignaturePath) -StandardInputText $content
+    $contentBytes = [IO.File]::ReadAllBytes($resolvedPath)
+    $result = Invoke-WinIRReleaseNativeProcess -FilePath $sshKeygen -ArgumentList @('-Y', 'verify', '-f', $resolvedAllowedSignersPath, '-I', $SignerIdentity, '-n', $Namespace, '-s', $resolvedSignaturePath) -StandardInputBytes $contentBytes
     return [PSCustomObject]@{
         Verified = $true
         Identity = $SignerIdentity

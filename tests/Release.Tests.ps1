@@ -20,6 +20,19 @@ Describe 'Reproducible and authentic release bundle' {
     It 'rebuilds identically, verifies a pinned SSH signature offline, and rejects tampering' {
         $collectorText = [IO.File]::ReadAllText((Join-Path $repositoryRoot 'Invoke-WinIRCollector.ps1'))
         $version = [regex]::Match($collectorText, '(?m)^\$CollectorVersion = ''([^'']+)''\s*$').Groups[1].Value
+        $stdinProbeBytes = [byte[]](0x00, 0x0A, 0x0D, 0x7F, 0x80, 0xEF, 0xBB, 0xBF, 0xFF)
+        $stdinProbeHasher = [Security.Cryptography.SHA256]::Create()
+        try {
+            $expectedStdinHash = [BitConverter]::ToString($stdinProbeHasher.ComputeHash($stdinProbeBytes)).Replace('-', '')
+        }
+        finally {
+            $stdinProbeHasher.Dispose()
+        }
+        $stdinProbeCommand = '$inputStream=[Console]::OpenStandardInput();$hasher=[Security.Cryptography.SHA256]::Create();try{$hash=$hasher.ComputeHash($inputStream)}finally{$hasher.Dispose();$inputStream.Dispose()};[BitConverter]::ToString($hash).Replace(''-'','''')'
+        $stdinProbe = Invoke-WinIRReleaseNativeProcess -FilePath (Get-Command powershell.exe).Source -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', $stdinProbeCommand) -StandardInputBytes $stdinProbeBytes
+        $stdinProbe.StdOut.Trim() | Should Be $expectedStdinHash
+        { Invoke-WinIRReleaseNativeProcess -FilePath (Get-Command powershell.exe).Source -StandardInputText 'x' -StandardInputBytes ([byte[]](0x78)) } | Should Throw
+
         $identity = 'release-test@winir.invalid'
         $keyPath = Join-Path $TestDrive 'release-test-key'
         [void](Invoke-WinIRReleaseNativeProcess -FilePath (Get-Command ssh-keygen.exe).Source -ArgumentList @('-q', '-t', 'ed25519', '-N', '', '-f', $keyPath))

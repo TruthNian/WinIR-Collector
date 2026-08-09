@@ -79,6 +79,8 @@ version.
   package protocol documents.
 - The test entry point now loads the exact Pester 3.4.0 contract even when a
   newer, syntax-incompatible Pester version is preinstalled on a CI runner.
+- SSH release verification now streams the exact signed bytes to `ssh-keygen`
+  instead of round-tripping them through platform-dependent text encoding.
 
 ### Verification
 

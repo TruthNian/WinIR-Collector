@@ -2,7 +2,7 @@ $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $workflowDirectory = Join-Path $repositoryRoot '.github\workflows'
 
 Describe 'GitHub workflow integrity and evidence boundaries' {
-    It 'pins every referenced action to an immutable full commit identity' {
+    It 'pins every workflow dependency and the Pester test runtime' {
         $workflowFiles = @(Get-ChildItem -LiteralPath $workflowDirectory -File -Filter '*.yml')
         $workflowFiles.Count | Should Be 3
         foreach ($workflowFile in $workflowFiles) {
@@ -12,6 +12,12 @@ Describe 'GitHub workflow integrity and evidence boundaries' {
             $usesLines.Count | Should BeGreaterThan 0
             $pinnedLines.Count | Should Be $usesLines.Count
         }
+
+        $testRunner = [IO.File]::ReadAllText((Join-Path $repositoryRoot 'tests\Run-Tests.ps1'))
+        $testRunner | Should Match '(?m)^\$requiredPesterVersion = \[version\]''3\.4\.0''[ \t\r]*$'
+        $testRunner | Should Match '(?s)Get-Module\s+-ListAvailable\s+-Name\s+Pester\s*\|\s*Where-Object\s*\{\s*\$_\.Version\s+-eq\s+\$requiredPesterVersion\s*\}'
+        $testRunner | Should Match 'Remove-Module\s+-Name\s+Pester'
+        $testRunner | Should Not Match 'Sort-Object\s+Version\s+-Descending'
     }
 
     It 'uses the current attestation permission model and release subject set' {

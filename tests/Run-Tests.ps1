@@ -9,13 +9,21 @@ if ([string]::IsNullOrWhiteSpace($TestPath)) {
     $TestPath = Split-Path -Parent $MyInvocation.MyCommand.Path
 }
 $TestPath = [IO.Path]::GetFullPath($TestPath)
+$requiredPesterVersion = [version]'3.4.0'
 $pester = Get-Module -ListAvailable -Name Pester |
-    Sort-Object Version -Descending |
+    Where-Object { $_.Version -eq $requiredPesterVersion } |
     Select-Object -First 1
 if ($null -eq $pester) {
-    throw 'Pester is required. Install a compatible Pester module before running tests.'
+    throw "Pester $requiredPesterVersion is required. Install that exact module version before running tests."
 }
-Import-Module $pester.Path -Force
+Remove-Module -Name Pester -Force -ErrorAction SilentlyContinue
+Import-Module -Name $pester.Path -Force
+$loadedPester = Get-Module -Name Pester |
+    Where-Object { $_.Version -eq $requiredPesterVersion } |
+    Select-Object -First 1
+if ($null -eq $loadedPester) {
+    throw "Pester $requiredPesterVersion was found but could not be loaded exactly."
+}
 
 $pesterOutput = @(Invoke-Pester -Path $TestPath -PassThru)
 $result = @(

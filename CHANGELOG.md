@@ -77,6 +77,8 @@ version.
   stage failure.
 - Single-file builds now create the embedded-schema destination before writing
   package protocol documents.
+- The test entry point now loads the exact Pester 3.4.0 contract even when a
+  newer, syntax-incompatible Pester version is preinstalled on a CI runner.
 
 ### Verification
 

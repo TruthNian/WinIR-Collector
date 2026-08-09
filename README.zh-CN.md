@@ -11,7 +11,7 @@
 v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本、统一最终状态、
 原子检查点与恢复、同一 VSS 快照内的多文件证据集、NTFS 文件身份与 ADS/ACL
 元数据、版本化采集策略、Job Object 子进程树约束、可独立验证的证据包、支持可选
-SSH 签名并带 GitHub OIDC 证明的可复现发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见
+SSH 签名并可在公开发布时生成 GitHub OIDC 证明的可复现发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见
 [v0.1.3 架构文档](docs/V0.1.3_ARCHITECTURE.md)、
 [工程需求矩阵](docs/V0.1.3_REQUIREMENTS.md)和
 [发布验证指南](docs/RELEASE_VERIFICATION.md)。[验证记录](docs/V0.1.3_VALIDATION.md)
@@ -25,8 +25,9 @@ SSH 签名并带 GitHub OIDC 证明的可复现发布物，以及不会修改原
 普通使用者应优先选择版本化 ZIP。
 
 解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机前，
-应使用 `tools\Verify-WinIRRelease.ps1` 验证 ZIP 与 `SHA256SUMS`；联网时还应验证
-GitHub Actions 产物证明。默认托管发布不需要 SSH 私钥；若维护者选择提供可选 SSH
+应使用 `tools\Verify-WinIRRelease.ps1` 验证 ZIP 与 `SHA256SUMS`；若该次 Release
+明确提供 GitHub Actions 产物证明，联网时还应验证。GitHub 不向个人账户名下的私有仓库
+提供 artifact attestation，因此私有 v0.1.3 没有该证明。默认托管发布不需要 SSH 私钥；若维护者选择提供可选 SSH
 签名，则应使用独立取得的 allowed-signers 文件验证。来自同一不可信下载位置的哈希
 只能发现损坏，不能独立认证发布者。
 

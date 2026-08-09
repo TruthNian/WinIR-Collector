@@ -86,7 +86,9 @@ PowerShell, capability, and collector-planning evidence required for review.
 
 Hosted publishing uses the separate `winir-release` GitHub Environment and a
 keyless default workflow: deterministic artifacts, `SHA256SUMS`, source
-provenance, and GitHub OIDC attestation do not require a shared private key.
+provenance, and conditional GitHub OIDC attestation do not require a shared
+private key. Attestation runs only for public-repository releases; user-owned
+private repositories are published without one.
 Maintainers may optionally create SSH-signed manifests or annotated tags from a
 controlled local environment. An optional private signing key must never be
 placed in a pull-request workflow or exposed to an untrusted ref.

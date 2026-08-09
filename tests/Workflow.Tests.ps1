@@ -20,13 +20,16 @@ Describe 'GitHub workflow integrity and evidence boundaries' {
         $testRunner | Should Not Match 'Sort-Object\s+Version\s+-Descending'
     }
 
-    It 'uses the current attestation permission model and a keyless default release' {
+    It 'uses a keyless default release and only attests where GitHub supports it' {
         $text = [IO.File]::ReadAllText((Join-Path $workflowDirectory 'release.yml'))
         $text | Should Match '(?m)^\s*id-token:\s*write\s*$'
         $text | Should Match '(?m)^\s*attestations:\s*write\s*$'
         $text | Should Match '(?m)^\s*artifact-metadata:\s*write\s*$'
         $text | Should Match '(?m)^\s*environment:\s*winir-release\s*$'
         $text | Should Match 'actions/attest@[a-f0-9]{40}'
+        $text | Should Match "(?m)^\s*if:\s*github\.event\.repository\.visibility\s*==\s*'public'\s*$"
+        $text | Should Match "(?m)^\s*if:\s*github\.event\.repository\.visibility\s*!=\s*'public'\s*$"
+        $text | Should Match 'artifact attestations are unavailable for user-owned private repositories'
         $text | Should Not Match 'attest-build-provenance@'
         $text | Should Match 'Release tags must be annotated tags'
         $text | Should Match 'Optional SSH release tag signature verification failed'

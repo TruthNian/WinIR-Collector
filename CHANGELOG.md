@@ -41,7 +41,7 @@ version.
   strict JSON types/fields, portable archive paths, and typed hash catalogs.
 - Deterministic release builder, exact `SHA256SUMS`, optional SSH
   allowed-signers trust, offline release verifier, annotated-tag release
-  workflow, and GitHub OIDC provenance attestation.
+  workflow, and GitHub OIDC provenance attestation for public-repository releases.
 - Windows 10/11 and Server 2019/2022/2025 authorized-lab workflow that runs the
   single-file collector, independent verifier, offline analyzer, child/VSS leak
   checks, and default sensitive-evidence cleanup.

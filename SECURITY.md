@@ -39,9 +39,11 @@ inputs. v0.1.3 enforces these boundaries:
   first reconciles collector-created VSS IDs from bounded ledgers.
 
 The default hosted release is keyless. Verify `SHA256SUMS`, the embedded and
-external source provenance, and—when online—the GitHub Actions OIDC artifact
-attestation. A checksum obtained from the same location detects corruption but
-does not independently authenticate the publisher. Optional SSH release
+external source provenance, and—when a Release explicitly provides it—the
+GitHub Actions OIDC artifact attestation. GitHub does not provide attestations
+for user-owned private repositories, so private v0.1.3 has none. A checksum
+obtained from the same location detects corruption but does not independently
+authenticate the publisher. Optional SSH release
 signatures remain supported; when present, verify them against an allowed-signers
 file obtained through an independent trust channel. See
 [docs/RELEASE_VERIFICATION.md](docs/RELEASE_VERIFICATION.md).

@@ -11,7 +11,7 @@ v0.1.3 is a protocol and reliability release. It adds truthful source-level
 coverage, one final status model, atomic checkpoint/resume, snapshot-coherent
 artifact sets, NTFS provenance, versioned collection policies, Job Object child
 process containment, independently verifiable packages, reproducible release
-artifacts with optional SSH signatures and GitHub OIDC attestation, and a
+artifacts with optional SSH signatures and conditional GitHub OIDC attestation, and a
 bounded offline analyzer. See
 [the v0.1.3 architecture](docs/V0.1.3_ARCHITECTURE.md),
 [engineering requirements](docs/V0.1.3_REQUIREMENTS.md), and
@@ -31,8 +31,10 @@ developers; the versioned ZIP is the recommended package for operators.
 After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell.
 Before transferring it to an investigation host, run
 `tools\Verify-WinIRRelease.ps1` against the ZIP and `SHA256SUMS`; when online,
-also verify the GitHub Actions artifact attestation. The default hosted release
-does not require a private SSH release key. Optional SSH signatures can be
+also verify a GitHub Actions artifact attestation if that Release explicitly
+provides one. GitHub does not offer attestations for user-owned private
+repositories, so private v0.1.3 has none. The default hosted release does not
+require a private SSH release key. Optional SSH signatures can be
 verified with an independently trusted allowed-signers file when a maintainer
 chooses to provide one. A checksum obtained from the same untrusted download
 location detects corruption but does not independently authenticate the

@@ -6745,15 +6745,21 @@ function Invoke-DefenderEvidenceCollection {
     Invoke-DefenderCmdletCapture 'Get-MpThreatDetection' '12_Defender\threat_detections.xml' 'Windows Defender detection history' { Get-MpThreatDetection } -ForceArray
     Export-CsvArtifact '12_Defender\defender_cmdlet_coverage.csv' $script:DefenderCmdletCoverageRows.ToArray() 'Defender' 'Per-cmdlet Defender evidence coverage, including expected service-unavailable states'
 
-    [void](Invoke-IsolatedCollectionOperation 'Defender' 'SecurityCenter2 AntiVirusProduct' {
-        $securityProducts = @(
-            Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName 'AntiVirusProduct' |
-                Select-Object displayName, instanceGuid, pathToSignedProductExe,
-                    pathToSignedReportingExe, productState, timestamp
-        )
-        $script:SecurityProductCount = $securityProducts.Count
-        Export-CsvArtifact '12_Defender\security_center_antivirus_products.csv' $securityProducts 'Defender' 'Registered endpoint antivirus products'
-    })
+    $securityCenterApplicable = Test-WinIRSecurityCenterApplicable -CapabilityRecords $script:CapabilityRecords -PlatformClass ([string]$script:WindowsSupportDecision.PlatformClass)
+    if (-not $securityCenterApplicable) {
+        Write-Log 'Skipping SecurityCenter2 AntiVirusProduct because the provider is unavailable and not applicable on this Windows Server host.'
+    }
+    else {
+        [void](Invoke-IsolatedCollectionOperation 'Defender' 'SecurityCenter2 AntiVirusProduct' {
+            $securityProducts = @(
+                Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName 'AntiVirusProduct' |
+                    Select-Object displayName, instanceGuid, pathToSignedProductExe,
+                        pathToSignedReportingExe, productState, timestamp
+            )
+            $script:SecurityProductCount = $securityProducts.Count
+            Export-CsvArtifact '12_Defender\security_center_antivirus_products.csv' $securityProducts 'Defender' 'Registered endpoint antivirus products'
+        })
+    }
 
     $defenderRoot = Join-Path $env:ProgramData 'Microsoft\Windows Defender'
     $defenderSupport = Join-Path $defenderRoot 'Support'
@@ -6954,6 +6960,13 @@ function Update-CoreObjectiveSourceCoverage {
     }
     [void](Register-SourceCoverage -SourceId 'defender.cmdlets' -CollectorId 'Defender' -State $defenderCmdletState -Target 'Defender PowerShell cmdlets' -Required:$true -Discovered $defenderRows.Count -Attempted $defenderRows.Count -Collected $defenderCollectedCount -ConsistencyMode 'LiveApiSnapshot' -AnalyticalImpact 'Defender status, exclusions, and detection state may be unavailable')
 
+    $securityCenterCapability = @(
+        $script:CapabilityRecords |
+            Where-Object { ([string]$_.CapabilityId) -eq 'cim.securitycenter' } |
+            Select-Object -Last 1
+    )
+    $securityCenterApplicable = Test-WinIRSecurityCenterApplicable -CapabilityRecords $script:CapabilityRecords -PlatformClass ([string]$script:WindowsSupportDecision.PlatformClass)
+    $securityCenterCapabilityEvidence = if ($securityCenterCapability.Count -gt 0) { [string]$securityCenterCapability[0].Evidence } else { '' }
     $securityProductOperation = @(
         $script:OperationResults |
             Where-Object {
@@ -6963,14 +6976,19 @@ function Update-CoreObjectiveSourceCoverage {
             Select-Object -Last 1
     )
     $securityProductOperationSucceeded = (($securityProductOperation.Count -gt 0) -and $securityProductOperation[0].Success)
-    $securityProductState = if ($securityProductOperationSucceeded) {
+    $securityProductState = if (-not $securityCenterApplicable) {
+        'NotApplicable'
+    }
+    elseif ($securityProductOperationSucceeded) {
         if ($script:SecurityProductCount -gt 0) { 'Collected' } else { 'Empty' }
     }
     else {
         'Failed'
     }
     $securityProductCollected = if ($securityProductOperationSucceeded) { $script:SecurityProductCount } else { 0 }
-    [void](Register-SourceCoverage -SourceId 'endpoint.security-products' -CollectorId 'Defender' -State $securityProductState -Target 'SecurityCenter2 AntiVirusProduct' -Required:$true -Discovered $securityProductCollected -Attempted 1 -Collected $securityProductCollected -ConsistencyMode 'LiveCimSnapshot' -AnalyticalImpact 'Installed endpoint protection products may be unknown')
+    $securityProductAttempted = if (-not $securityCenterApplicable) { 0 } else { 1 }
+    $securityProductMessage = if (-not $securityCenterApplicable) { "Capability cim.securitycenter is unavailable and not applicable on this Windows Server host; provider query was not attempted. $securityCenterCapabilityEvidence".Trim() } else { '' }
+    [void](Register-SourceCoverage -SourceId 'endpoint.security-products' -CollectorId 'Defender' -State $securityProductState -Target 'SecurityCenter2 AntiVirusProduct' -Required:$true -Discovered $securityProductCollected -Attempted $securityProductAttempted -Collected $securityProductCollected -ConsistencyMode 'CapabilityGatedLiveCimSnapshot' -Message $securityProductMessage -AnalyticalImpact 'Installed endpoint protection products may be unknown')
 
     [void](Set-ArtifactSetCoverage 'volatile.final.processes' 'VolatileCore' @(
         '01_Volatile\final_processes.csv'

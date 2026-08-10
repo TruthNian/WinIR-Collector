@@ -12,6 +12,10 @@ The project follows semantic versioning while it is pre-1.0: breaking changes in
 - Added `-IncludeSensitiveArtifacts` as a single opt-in for the existing sensitive registry, messaging metadata, and sensitive messaging scopes while preserving the granular switches and system-volume safeguards.
 - Limited pending real Administrator E2E work to Windows 11 and Windows Server 2022; Windows 10 evidence remains historical, while Server 2019/2025 remain compatibility targets without planned real E2E campaigns.
 
+### Fixed
+
+- Skip the optional `root\SecurityCenter2` antivirus-product query when `cim.securitycenter` is unavailable, and record the source as `NotApplicable` instead of making expected Windows Server provider absence a partial collection.
+
 ## [0.1.3] - 2026-08-09
 
 ### Added

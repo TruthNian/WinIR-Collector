@@ -38,6 +38,8 @@ Describe 'Single-file collector build' {
         ($bundleFunctions -contains 'Get-WinIRFileProvenance') | Should Be $true
         ($bundleFunctions -contains 'Start-WinIRJobProcess') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRBuiltInCollectorContracts') | Should Be $true
+        ($bundleFunctions -contains 'Get-WinIRCapabilityState') | Should Be $true
+        ($bundleFunctions -contains 'Test-WinIRSecurityCenterApplicable') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRHostCapabilityMatrix') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRProcessSecurityContext') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRPersistenceReferences') | Should Be $true

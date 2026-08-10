@@ -18,6 +18,46 @@ function New-WinIRCapabilityRecord {
     }
 }
 
+function Get-WinIRCapabilityState {
+    [CmdletBinding()]
+    param(
+        [object[]]$CapabilityRecords = @(),
+
+        [Parameter(Mandatory = $true)]
+        [ValidatePattern('^[a-z][a-z0-9._-]{2,95}$')]
+        [string]$CapabilityId
+    )
+
+    $matchingRecords = @(
+        $CapabilityRecords |
+            Where-Object { ([string]$_.CapabilityId) -eq $CapabilityId } |
+            Select-Object -Last 1
+    )
+    if ($matchingRecords.Count -eq 0) {
+        return 'Unknown'
+    }
+
+    $state = [string]$matchingRecords[0].State
+    if ($state -notin @('Available', 'Unavailable', 'Unknown')) {
+        return 'Unknown'
+    }
+    return $state
+}
+
+function Test-WinIRSecurityCenterApplicable {
+    [CmdletBinding()]
+    param(
+        [object[]]$CapabilityRecords = @(),
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Client', 'Server')]
+        [string]$PlatformClass
+    )
+
+    $state = Get-WinIRCapabilityState -CapabilityRecords $CapabilityRecords -CapabilityId 'cim.securitycenter'
+    return -not (($PlatformClass -eq 'Server') -and ($state -eq 'Unavailable'))
+}
+
 function Get-WinIRHostCapabilityMatrix {
     [CmdletBinding()]
     param(
@@ -186,6 +226,8 @@ function Get-WinIRWindowsSupportDecision {
 
 Export-ModuleMember -Function @(
     'New-WinIRCapabilityRecord',
+    'Get-WinIRCapabilityState',
+    'Test-WinIRSecurityCenterApplicable',
     'Get-WinIRHostCapabilityMatrix',
     'Get-WinIRWindowsSupportDecision'
 )

@@ -34,6 +34,9 @@
 .PARAMETER MaxTotalMB
     Maximum uncompressed staging size. Default: 6144 MiB. FAT/FAT32 output requires an explicitly reduced value between 2048 and 3072 MiB so that the final ZIP remains safely below the 4 GiB single-file limit.
 
+.PARAMETER IncludeSensitiveArtifacts
+    One-step opt-in for all built-in privacy-sensitive evidence scopes. This enables sensitive registry hives, messaging metadata, and selected sensitive messaging databases. It does not bypass the built-in sensitive-data policy or system-volume safety switches.
+
 .PARAMETER IncludeSensitiveRegistryHives
     Also save the SAM and SECURITY registry hives. These contain sensitive credential-related material and should only be used when required.
 
@@ -74,7 +77,7 @@
     Certificate-store location used with ReceiptSigningCertificateThumbprint. CurrentUser is the default; LocalMachine is also supported.
 
 .PARAMETER CollectionProfile
-    Versioned Quick, Standard, or Deep acquisition profile. The profile controls event queries, optional execution context, platform expansion, candidate enumeration, and protected candidate-copy budgets.
+    Versioned Quick, Standard, or Deep acquisition profile. Deep is the default so that OutputDirectory alone requests the most comprehensive built-in non-sensitive collection. The profile controls event queries, optional execution context, platform expansion, candidate enumeration, and protected candidate-copy budgets.
 
 .PARAMETER CandidatePolicyPath
     Optional local path to a custom version-1 candidate-ranking policy.
@@ -110,10 +113,13 @@
     Explicit emergency exception allowing an unsigned custom event profile. The exception is recorded in package metadata.
 
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -CaseId IR-20260729-H01
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence
 
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -CaseId IR-20260729-H01 -Indicator 203.0.113.10 -KeepStaging
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -IndicatorFile .\case-indicators.txt
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -IncludeSensitiveArtifacts
 
 .NOTES
     Run from an elevated Administrator PowerShell prompt. Do not run antivirus scans, install EDR, reboot, or clean the host first. The resulting package contains sensitive host and user metadata. Encrypt and control access to it during transport and analysis.
@@ -153,6 +159,9 @@ param(
     [string]$IndicatorFile = '',
 
     [Parameter()]
+    [switch]$IncludeSensitiveArtifacts,
+
+    [Parameter()]
     [switch]$IncludeSensitiveRegistryHives,
 
     [Parameter()]
@@ -185,7 +194,7 @@ param(
 
     [Parameter()]
     [ValidateSet('Quick', 'Standard', 'Deep')]
-    [string]$CollectionProfile = 'Standard',
+    [string]$CollectionProfile = 'Deep',
 
     [Parameter()]
     [string]$CandidatePolicyPath = '',
@@ -316,6 +325,16 @@ $PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec'] = 30
 
 $CollectorVersion = '0.1.3'
 $CollectorSourceCommit = 'development'
+$effectiveCollectionOptions = Resolve-WinIRCollectionOptions `
+    -CollectionProfile $CollectionProfile `
+    -IncludeSensitiveArtifacts ([bool]$IncludeSensitiveArtifacts) `
+    -IncludeSensitiveRegistryHives ([bool]$IncludeSensitiveRegistryHives) `
+    -IncludeMessagingArtifacts ([bool]$IncludeMessagingArtifacts) `
+    -IncludeSensitiveMessagingData ([bool]$IncludeSensitiveMessagingData)
+$CollectionProfile = [string]$effectiveCollectionOptions.CollectionProfile
+$IncludeSensitiveRegistryHives = [bool]$effectiveCollectionOptions.IncludeSensitiveRegistryHives
+$IncludeMessagingArtifacts = [bool]$effectiveCollectionOptions.IncludeMessagingArtifacts
+$IncludeSensitiveMessagingData = [bool]$effectiveCollectionOptions.IncludeSensitiveMessagingData
 $script:ReceiptSigningCertificate = $null
 if (-not [string]::IsNullOrWhiteSpace($ReceiptSigningCertificateThumbprint)) {
     $script:ReceiptSigningCertificate = Get-WinIRCertificateByThumbprint -Thumbprint $ReceiptSigningCertificateThumbprint -StoreLocation $ReceiptSigningCertificateStoreLocation -RequirePrivateKey
@@ -681,6 +700,7 @@ $configurationBindingText = @(
     ('LookbackDays={0}' -f $LookbackDays),
     ('MaxFileMB={0}' -f $MaxFileMB),
     ('MaxTotalMB={0}' -f $MaxTotalMB),
+    ('IncludeSensitiveArtifacts={0}' -f [bool]$IncludeSensitiveArtifacts),
     ('IncludeSensitiveRegistryHives={0}' -f [bool]$IncludeSensitiveRegistryHives),
     ('IncludeMessagingArtifacts={0}' -f [bool]$IncludeMessagingArtifacts),
     ('IncludeSensitiveMessagingData={0}' -f [bool]$IncludeSensitiveMessagingData),
@@ -7427,6 +7447,7 @@ try {
             MaxTotalMB = $MaxTotalMB
             ConfiguredMaxTotalMB = $configuredMaxTotalMB
             MaxRuntimeMinutes = $effectiveMaxRuntimeMinutes
+            IncludeSensitiveArtifacts = [bool]$IncludeSensitiveArtifacts
             IncludeSensitiveRegistryHives = [bool]$IncludeSensitiveRegistryHives
             IncludeMessagingArtifacts = [bool]$script:CollectMessagingArtifacts
             IncludeSensitiveMessagingData = [bool]$IncludeSensitiveMessagingData
@@ -9869,6 +9890,7 @@ TSV field truncations: $script:TsvFieldTruncationCount
 TSV row truncations: $script:TsvRowTruncationCount
 Registered evidence bytes: $script:CollectedBytes
 Registered evidence MiB: $([Math]::Round($script:CollectedBytes / 1MB, 2))
+Sensitive umbrella requested: $([bool]$IncludeSensitiveArtifacts)
 Sensitive registry hives included: $([bool]$IncludeSensitiveRegistryHives)
 Messaging artifacts included: $([bool]$script:CollectMessagingArtifacts)
 Sensitive messaging databases included: $([bool]$IncludeSensitiveMessagingData)

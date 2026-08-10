@@ -4,6 +4,14 @@ All notable changes to WinIR Collector are documented in this file.
 
 The project follows semantic versioning while it is pre-1.0: breaking changes increment the minor version, and backward-compatible fixes increment the patch version.
 
+## [Unreleased]
+
+### Changed
+
+- The default collection profile is now `Deep`, so `-OutputDirectory` alone requests the most comprehensive built-in non-sensitive collection.
+- Added `-IncludeSensitiveArtifacts` as a single opt-in for the existing sensitive registry, messaging metadata, and sensitive messaging scopes while preserving the granular switches and system-volume safeguards.
+- Limited pending real Administrator E2E work to Windows 11 and Windows Server 2022; Windows 10 evidence remains historical, while Server 2019/2025 remain compatibility targets without planned real E2E campaigns.
+
 ## [0.1.3] - 2026-08-09
 
 ### Added

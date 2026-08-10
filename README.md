@@ -87,8 +87,7 @@ The collector reserves independent capacity for critical finalization, communica
 
 - Run from a **64-bit Administrator PowerShell** session on Windows PowerShell 5.1 or later.
 - The compatibility target is 64-bit Windows 10 version 1809/build 17763 or later, Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is probed and recorded independently; an OS label never implies that every optional source is available.
-- v0.1.3 real Administrator E2E validation has passed on Windows 10 Pro build
-  19045. GitHub-hosted Windows Server 2022/2025 passed tests and a read-only probe. Real Windows 11 and Server 2022 E2E are planned after release; Server 2019/2025 real E2E have not been claimed.
+- v0.1.3 real Administrator E2E validation passed on Windows 10 Pro build 19045. GitHub-hosted Windows Server 2022/2025 passed tests and a read-only probe. The only pending real Administrator E2E targets are Windows 11 and Server 2022. Server 2019/2025 remain compatibility targets without a planned real E2E campaign.
 - Prefer a local NTFS or exFAT external evidence drive.
 - Collect before cleanup, rebooting, AV scans, or sample execution whenever the incident procedure permits.
 - Treat the result as sensitive evidence. Restrict access, encrypt it for transport, and preserve its chain of custody.
@@ -98,24 +97,12 @@ If a system-volume output is unavoidable, the explicit emergency mode is documen
 
 ## Quick start
 
-Standard external-drive collection:
+Most comprehensive built-in non-sensitive collection; only the evidence destination is required:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
-  -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -LookbackDays 90
-```
-
-One directly supplied indicator:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass `
-  -File ".\Invoke-WinIRCollector.ps1" `
-  -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -Indicator "203.0.113.10"
+  -OutputDirectory "E:\ForensicEvidence"
 ```
 
 Indicators from a local file:
@@ -124,19 +111,19 @@ Indicators from a local file:
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
   -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
   -IndicatorFile ".\case-indicators.txt"
 ```
 
-Messaging delivery artifacts, when authorized:
+All built-in sensitive evidence scopes, when explicitly authorized:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
   -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -IncludeMessagingArtifacts
+  -IncludeSensitiveArtifacts
 ```
+
+The default `Deep` profile does not enable the explicitly gated sensitive registry or messaging-content scopes. `-IncludeSensitiveArtifacts` requests those existing scopes through the built-in least-privilege policy. System-volume output still requires its separate safety switches.
 
 ## Complete command reference
 
@@ -172,7 +159,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 | Parameter | Type and default | Meaning and use |
 | --- | --- | --- |
-| `-CollectionProfile <Quick|Standard|Deep>` | `string`; default `Standard` | Selects the versioned event, candidate-enumeration, and optional-collector plan. Quick minimizes impact; Standard adds expanded volatile execution context; Deep also requests extended platform evidence and larger bounded discovery. Exact policy documents and hashes are included in the package. |
+| `-CollectionProfile <Quick|Standard|Deep>` | `string`; default `Deep` | Selects the versioned event, candidate-enumeration, and optional-collector plan. Deep is the default so that `-OutputDirectory` alone requests the most comprehensive built-in non-sensitive collection. Quick minimizes impact; Standard adds expanded volatile execution context; Deep also requests extended platform evidence and larger bounded discovery. Exact policy documents and hashes are included in the package. |
 | `-ResumeFrom <staging-path>` | `string`; empty by default | Resumes an explicitly selected interrupted WinIR staging root. The configuration-bound checkpoint is verified; uncommitted files are removed, writer tails are truncated, committed evidence hashes are rechecked, and the interrupted stage reruns. Never point this at an arbitrary directory. |
 | `-ReceiptSigningCertificateThumbprint <thumbprint>` | `string`; empty by default | Signs the authoritative external `.receipt.json` with detached CMS after ZIP verification. The certificate must have a private key in the selected store. An unsigned receipt is integrity-bound but not authenticated. |
 | `-ReceiptSigningCertificateStoreLocation <CurrentUser|LocalMachine>` | `string`; default `CurrentUser` | Selects the certificate store used by `-ReceiptSigningCertificateThumbprint`. Independent verification should pin the expected signer. |
@@ -199,6 +186,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 | Parameter | Type and default | Meaning and use |
 | --- | --- | --- |
+| `-IncludeSensitiveArtifacts` | `switch`; off by default | One-step opt-in for all built-in sensitive scopes: SAM/SECURITY registry hives, messaging metadata, selected messaging databases, and sensitive notification data. The built-in sensitive-data policy still restricts users, applications, classes, and lookback. This switch does not bypass FAT32 or system-volume safety rules. |
 | `-IncludeSensitiveRegistryHives` | `switch`; off by default | Also exports the `HKLM\SAM` and `HKLM\SECURITY` hives. They can contain local-account, LSA, and other credential-related material. Use only where incident authorization, access controls, and evidence handling explicitly permit it. |
 | `-IncludeMessagingArtifacts` | `switch`; off by default | Enables a bounded collection layer for supported messaging-client roots: recent delivery candidates, logs, configuration/metadata, and directory inventories. It observes `LookbackDays` and does not collect complete message databases by default, reducing unnecessary privacy impact. |
 | `-IncludeSensitiveMessagingData` | `switch`; off by default | Collects selected supported messaging databases, LevelDB state, and sensitive notification databases. These may contain private message content, tokens, or session data. This switch automatically enables `-IncludeMessagingArtifacts`; it requires `-MaxTotalMB 5120` or higher, cannot be used with FAT/FAT32 output, and requires `-AllowHighImpactSystemVolumeCollection` when output is on the system volume. Use only with explicit authorization and appropriate custody controls. |
@@ -214,6 +202,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 ### Important combinations and limits
 
+- `-IncludeSensitiveArtifacts` enables all three existing sensitive/communication switches. With the default 6144 MiB budget on NTFS/exFAT evidence media, no additional capacity parameter is required.
 - `-IncludeSensitiveMessagingData` automatically enables `-IncludeMessagingArtifacts` and requires `-MaxTotalMB 5120` or greater.
 - FAT/FAT32 output permits only `-MaxTotalMB 2048` through `3072`; therefore sensitive messaging-database collection cannot run on FAT/FAT32 media. Prefer NTFS or exFAT.
 - `-AllowSystemVolumeOutput` alone invokes reduced-impact collection. Add `-AllowHighImpactSystemVolumeCollection` only when the increased impact and scope are explicitly authorized.
@@ -226,11 +215,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
   -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -MaxTotalMB 6144 `
   -IndicatorFile ".\case-indicators.csv" `
-  -IncludeSensitiveRegistryHives `
-  -IncludeSensitiveMessagingData
+  -IncludeSensitiveArtifacts
 ```
 
 ## Indicator files

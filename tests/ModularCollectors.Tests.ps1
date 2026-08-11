@@ -51,8 +51,16 @@ Describe 'Versioned modular collector contracts' {
 
 Describe 'Capability state lookup' {
     It 'treats localized unavailable SecurityCenter2 evidence as not applicable on Windows Server' {
+        $localizedInvalidNamespace = -join @(
+            [char]0x65E0,
+            [char]0x6548,
+            [char]0x547D,
+            [char]0x540D,
+            [char]0x7A7A,
+            [char]0x95F4
+        )
         $records = @(
-            New-WinIRCapabilityRecord 'cim.securitycenter' 'Unavailable' 'root/SecurityCenter2:AntiVirusProduct; 无效命名空间'
+            New-WinIRCapabilityRecord 'cim.securitycenter' 'Unavailable' ('root/SecurityCenter2:AntiVirusProduct; ' + $localizedInvalidNamespace)
         )
 
         (Get-WinIRCapabilityState -CapabilityRecords $records -CapabilityId 'cim.securitycenter') | Should Be 'Unavailable'

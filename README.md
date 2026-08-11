@@ -87,7 +87,7 @@ The collector reserves independent capacity for critical finalization, communica
 
 - Run from a **64-bit Administrator PowerShell** session on Windows PowerShell 5.1 or later.
 - The compatibility target is 64-bit Windows 10 version 1809/build 17763 or later, Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is probed and recorded independently; an OS label never implies that every optional source is available.
-- v0.1.3 real Administrator E2E validation passed on Windows 10 Pro build 19045. GitHub-hosted Windows Server 2022/2025 passed tests and a read-only probe. The only pending real Administrator E2E targets are Windows 11 and Server 2022. Server 2019/2025 remain compatibility targets without a planned real E2E campaign.
+- v0.1.3 real Administrator E2E validation passed on Windows 10 Pro build 19045. During v0.1.4 work, a real Windows Server 2022 Standard build 20348 Administrator Deep E2E also passed its package, analyzer, stage, error, and cleanup invariants. Windows 11 is the only remaining planned real Administrator E2E target; Server 2019/2025 remain compatibility targets without a planned real E2E campaign.
 - Prefer a local NTFS or exFAT external evidence drive.
 - Collect before cleanup, rebooting, AV scans, or sample execution whenever the incident procedure permits.
 - Treat the result as sensitive evidence. Restrict access, encrypt it for transport, and preserve its chain of custody.

@@ -189,6 +189,7 @@ Describe 'Source coverage and objective aggregation contract' {
         $script:DefenderCmdletCoverageRows = New-Object 'System.Collections.Generic.List[object]'
         $script:OperationResults = New-Object 'System.Collections.Generic.List[object]'
         $script:SecurityProductCount = 0
+        $script:PartialCollection = $false
         $script:CapabilityRecords = @()
         $script:WindowsSupportDecision = [PSCustomObject]@{ PlatformClass = 'Client' }
         $script:BrowserHistorySourceIds = New-Object 'System.Collections.Generic.List[string]'
@@ -262,6 +263,7 @@ Describe 'Source coverage and objective aggregation contract' {
             Where-Object { $_.SourceId -eq 'endpoint.security-products' }
         $coverage.State | Should Be 'NotApplicable'
         $coverage.Attempted | Should Be 0
+        $script:PartialCollection | Should Be $false
         @(
             $script:OperationResults |
                 Where-Object { $_.Target -eq 'SecurityCenter2 AntiVirusProduct' }

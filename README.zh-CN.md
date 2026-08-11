@@ -111,7 +111,7 @@ WinIR Collector 目前是私有的版本化发布，采用 [Apache License 2.0](
 - 使用 64 位 Windows PowerShell 5.1 或更高版本；
 - 使用管理员权限；
 - 兼容目标为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，以及 Windows Server 2019/2022/2025；每项能力仍会独立探测并写入包中；
-- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；GitHub 托管 Server 2022/2025 已通过测试和只读探针。后续只补真实 Windows 11 与 Server 2022 管理员 E2E；Server 2019/2025 仍是兼容目标，但不安排真实 E2E；
+- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；v0.1.4 开发期间又在 Windows Server 2022 Standard build 20348 完成真实管理员 Deep E2E，证据包、离线分析、阶段、错误与清理门禁均通过。当前只剩 Windows 11 计划补做真实管理员 E2E；Server 2019/2025 仍是兼容目标，但不安排真实 E2E；
 - 优先输出到 NTFS/exFAT 外置取证盘；
 - 先采集、后查杀；不要在采集前重启或运行样本；
 - 脚本默认拒绝 UNC、映射驱动器、重解析点路径和系统盘输出。

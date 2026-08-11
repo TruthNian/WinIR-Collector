@@ -10,7 +10,7 @@ The project follows semantic versioning while it is pre-1.0: breaking changes in
 
 - The default collection profile is now `Deep`, so `-OutputDirectory` alone requests the most comprehensive built-in non-sensitive collection.
 - Added `-IncludeSensitiveArtifacts` as a single opt-in for the existing sensitive registry, messaging metadata, and sensitive messaging scopes while preserving the granular switches and system-volume safeguards.
-- Limited pending real Administrator E2E work to Windows 11 and Windows Server 2022; Windows 10 evidence remains historical, while Server 2019/2025 remain compatibility targets without planned real E2E campaigns.
+- Completed real Administrator Deep E2E validation on Windows Server 2022 Standard build 20348; Windows 11 is now the only pending real E2E target, while Server 2019/2025 remain compatibility targets without planned real E2E campaigns.
 
 ### Fixed
 

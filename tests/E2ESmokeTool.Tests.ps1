@@ -23,6 +23,8 @@ Describe 'Authorized end-to-end lab smoke harness' {
         $text | Should Match '\$MaxRuntimeMinutes \+ 30'
         $text | Should Match 'AllowSystemVolumeOutput'
         $text | Should Match 'LastCollectorState='
+        $text | Should Match 'collectionErrorDiagnostics'
+        $text | Should Match 'AffectsCompleteness = \(\[string\]\$_\.AffectsCompleteness -eq ''True''\)'
         $text | Should Match ([regex]::Escape('Remove-Item -LiteralPath $resolvedRunRoot -Recurse'))
         $text | Should Not Match 'Start-Process'
     }

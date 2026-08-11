@@ -222,6 +222,7 @@ $result = [ordered]@{
     failedOrBoundedStageCount = 0
     operationFailureCount = 0
     collectionErrorCount = 0
+    collectionErrorDiagnostics = @()
     parameterContractErrorCount = 0
     collectorSnapshotCount = 0
     residualCollectorSnapshotCount = 0
@@ -295,6 +296,18 @@ try {
         $result.failedOrBoundedStageCount = @($stageRows | Where-Object { $_.Status -notin @('Success', 'NotRequested') }).Count
         $result.operationFailureCount = @($operationRows | Where-Object { $_.Success -ne 'True' }).Count
         $result.collectionErrorCount = $errorRows.Count
+        $result.collectionErrorDiagnostics = @(
+            $errorRows |
+                Select-Object -First 16 |
+                ForEach-Object {
+                    [PSCustomObject]@{
+                        Stage = [string]$_.Stage
+                        FailureClass = [string]$_.FailureClass
+                        ExceptionType = [string]$_.ExceptionType
+                        AffectsCompleteness = ([string]$_.AffectsCompleteness -eq 'True')
+                    }
+                }
+        )
         $result.parameterContractErrorCount = @(
             $errorRows |
                 Where-Object {

@@ -42,9 +42,15 @@ if (Test-Path -LiteralPath $resolvedOutputPath) {
     throw "Refusing to overwrite an existing E2E result: $resolvedOutputPath"
 }
 if ([string]::IsNullOrWhiteSpace($WorkingRoot)) {
-    $WorkingRoot = [IO.Path]::GetTempPath()
+    $systemVolumeRoot = [IO.Path]::GetPathRoot([Environment]::GetFolderPath('Windows'))
+    $WorkingRoot = Join-Path $systemVolumeRoot 'WinIRLab'
 }
 $resolvedWorkingBase = [IO.Path]::GetFullPath($WorkingRoot).TrimEnd('\')
+$systemVolumeRoot = [IO.Path]::GetPathRoot([Environment]::GetFolderPath('Windows'))
+$workingRootOnSystemVolume = (
+    [IO.Path]::GetPathRoot($resolvedWorkingBase).TrimEnd('\') -ieq
+    $systemVolumeRoot.TrimEnd('\')
+)
 if (-not (Test-Path -LiteralPath $resolvedWorkingBase -PathType Container)) {
     [void][IO.Directory]::CreateDirectory($resolvedWorkingBase)
 }
@@ -130,7 +136,27 @@ function Invoke-WinIRLabProcess {
                 if (-not $termination.Success) {
                     throw 'The timed-out E2E child process tree could not be terminated completely.'
                 }
-                throw "E2E child process exceeded the $TimeoutMinutes-minute watchdog."
+                $stdout = $stdoutTask.GetAwaiter().GetResult()
+                $stderr = $stderrTask.GetAwaiter().GetResult()
+                $diagnosticLines = @(
+                    (($stdout + "`n" + $stderr) -split '\r?\n') |
+                        Where-Object {
+                            $_ -match '(?i)Stage (started|completed|failed)|overall runtime budget|WinIR Collector final status'
+                        } |
+                        Select-Object -Last 8
+                )
+                if ($diagnosticLines.Count -eq 0) {
+                    $diagnosticLines = @(
+                        (($stderr + "`n" + $stdout) -split '\r?\n') |
+                            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+                            Select-Object -Last 4
+                    )
+                }
+                $diagnosticSummary = [regex]::Replace(($diagnosticLines -join ' | '), '[\x00-\x1F\x7F]+', ' ').Trim()
+                if ($diagnosticSummary.Length -gt 768) {
+                    $diagnosticSummary = $diagnosticSummary.Substring($diagnosticSummary.Length - 768)
+                }
+                throw "E2E child process exceeded the $TimeoutMinutes-minute watchdog. LastCollectorState=$diagnosticSummary"
             }
             Start-Sleep -Milliseconds 250
         }
@@ -232,11 +258,15 @@ try {
         '-MaxRuntimeMinutes', [string]$MaxRuntimeMinutes,
         '-CollectionProfile', $CollectionProfile
     )
+    if ($workingRootOnSystemVolume) {
+        $collectorArguments += '-AllowSystemVolumeOutput'
+    }
+    $collectorWatchdogMinutes = [Math]::Min(90, ($MaxRuntimeMinutes + 30))
     $collectorProcess = Invoke-WinIRLabProcess `
         -ApplicationPath $windowsPowerShell `
         -ArgumentList $collectorArguments `
         -WorkingDirectory $repositoryRoot `
-        -TimeoutMinutes ($MaxRuntimeMinutes + 10)
+        -TimeoutMinutes $collectorWatchdogMinutes
     $result.collectorExitCode = $collectorProcess.ExitCode
     $result.residualChildProcessCount = $collectorProcess.ResidualProcessCount
     if ($collectorProcess.ExitCode -notin @(0, 2)) {
@@ -352,6 +382,18 @@ finally {
         }
         else {
             try {
+                $ledgerFiles = @(
+                    Get-ChildItem -LiteralPath $resolvedRunRoot -Recurse -File -Filter 'vss_operations.tsv' -Force -ErrorAction Stop
+                )
+                if ($ledgerFiles.Count -gt 16) {
+                    throw 'E2E cleanup found too many VSS ledgers.'
+                }
+                foreach ($ledgerFile in $ledgerFiles) {
+                    $snapshotResults = @(Remove-WinIROrphanedShadowsFromLedger -LedgerPath $ledgerFile.FullName)
+                    if (@($snapshotResults | Where-Object { $_.Status -eq 'Failed' }).Count -gt 0) {
+                        throw 'One or more collector-created VSS snapshots could not be removed during E2E cleanup.'
+                    }
+                }
                 Remove-Item -LiteralPath $resolvedRunRoot -Recurse -Force -ErrorAction Stop
                 $result.cleanupPerformed = -not (Test-Path -LiteralPath $resolvedRunRoot)
             }

@@ -19,6 +19,10 @@ Describe 'Authorized end-to-end lab smoke harness' {
         $text | Should Match '\$result\.parameterContractErrorCount -eq 0'
         $text | Should Match '\$_.Action -eq ''Create'''
         $text | Should Match '\$_.Result -eq ''Success'''
+        $text | Should Match 'Remove-WinIROrphanedShadowsFromLedger'
+        $text | Should Match '\$MaxRuntimeMinutes \+ 30'
+        $text | Should Match 'AllowSystemVolumeOutput'
+        $text | Should Match 'LastCollectorState='
         $text | Should Match ([regex]::Escape('Remove-Item -LiteralPath $resolvedRunRoot -Recurse'))
         $text | Should Not Match 'Start-Process'
     }

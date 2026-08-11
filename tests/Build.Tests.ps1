@@ -33,10 +33,13 @@ Describe 'Single-file collector build' {
         )
         ($bundleFunctions -contains 'ConvertTo-WinIRProcessArgument') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRObjectiveStatus') | Should Be $true
+        ($bundleFunctions -contains 'Resolve-WinIRCollectionOptions') | Should Be $true
         ($bundleFunctions -contains 'New-WinIRDetachedCmsSignature') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRFileProvenance') | Should Be $true
         ($bundleFunctions -contains 'Start-WinIRJobProcess') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRBuiltInCollectorContracts') | Should Be $true
+        ($bundleFunctions -contains 'Get-WinIRCapabilityState') | Should Be $true
+        ($bundleFunctions -contains 'Test-WinIRSecurityCenterApplicable') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRHostCapabilityMatrix') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRProcessSecurityContext') | Should Be $true
         ($bundleFunctions -contains 'Get-WinIRPersistenceReferences') | Should Be $true
@@ -64,6 +67,17 @@ Describe 'Single-file collector build' {
         $bundleText | Should Match 'event-query-coverage.schema.json'
         $bundleText | Should Match ([regex]::Escape('[IO.Directory]::CreateDirectory($embeddedSchemaDirectory)'))
         $bundleText | Should Match ([regex]::Escape(($buildOutput[0].SourceCommit)))
+
+        $profileParameter = @(
+            $bundleAst.ParamBlock.Parameters |
+                Where-Object { $_.Name.VariablePath.UserPath -eq 'CollectionProfile' }
+        )
+        $profileParameter.Count | Should Be 1
+        $profileParameter[0].DefaultValue.Extent.Text | Should Be "'Deep'"
+        @(
+            $bundleAst.ParamBlock.Parameters |
+                Where-Object { $_.Name.VariablePath.UserPath -eq 'IncludeSensitiveArtifacts' }
+        ).Count | Should Be 1
     }
 
     It 'keeps every modular function byte-equivalent and preserves representative behavior' {

@@ -48,6 +48,38 @@ function Test-ArgumentRoundTrip {
     return (($Arguments -join [char]0x1f) -ceq ($actual -join [char]0x1f))
 }
 
+Describe 'Resolve-WinIRCollectionOptions' {
+    It 'uses the most comprehensive non-sensitive profile by default' {
+        $options = Resolve-WinIRCollectionOptions
+        $options.CollectionProfile | Should Be 'Deep'
+        $options.IncludeSensitiveArtifacts | Should Be $false
+        $options.IncludeSensitiveRegistryHives | Should Be $false
+        $options.IncludeMessagingArtifacts | Should Be $false
+        $options.IncludeSensitiveMessagingData | Should Be $false
+    }
+
+    It 'enables every built-in sensitive scope with one umbrella switch' {
+        $options = Resolve-WinIRCollectionOptions -IncludeSensitiveArtifacts $true
+        $options.IncludeSensitiveArtifacts | Should Be $true
+        $options.IncludeSensitiveRegistryHives | Should Be $true
+        $options.IncludeMessagingArtifacts | Should Be $true
+        $options.IncludeSensitiveMessagingData | Should Be $true
+    }
+
+    It 'preserves granular controls and messaging dependencies' {
+        $registryOnly = Resolve-WinIRCollectionOptions -CollectionProfile Quick -IncludeSensitiveRegistryHives $true
+        $registryOnly.CollectionProfile | Should Be 'Quick'
+        $registryOnly.IncludeSensitiveRegistryHives | Should Be $true
+        $registryOnly.IncludeMessagingArtifacts | Should Be $false
+        $registryOnly.IncludeSensitiveMessagingData | Should Be $false
+
+        $messaging = Resolve-WinIRCollectionOptions -IncludeSensitiveMessagingData $true
+        $messaging.IncludeSensitiveRegistryHives | Should Be $false
+        $messaging.IncludeMessagingArtifacts | Should Be $true
+        $messaging.IncludeSensitiveMessagingData | Should Be $true
+    }
+}
+
 Describe 'ConvertTo-WinIRProcessArgument' {
     It 'round trips fixed Windows quoting regressions' {
         $unicodeArgument = ([string][char]0x542b) + ' path\' + ([string][char]0x8def) + ([string][char]0x5f84) + '\'

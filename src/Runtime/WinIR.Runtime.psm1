@@ -645,7 +645,9 @@ function Write-WinIRAtomicJson {
         $InputObject,
 
         [ValidateRange(2, 100)]
-        [int]$Depth = 30
+        [int]$Depth = 30,
+
+        [switch]$Compress
     )
 
     Initialize-WinIRJobProcessType
@@ -654,7 +656,12 @@ function Write-WinIRAtomicJson {
     if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
         [void][IO.Directory]::CreateDirectory($parent)
     }
-    $json = $InputObject | ConvertTo-Json -Depth $Depth
+    $json = if ($Compress) {
+        $InputObject | ConvertTo-Json -Depth $Depth -Compress
+    }
+    else {
+        $InputObject | ConvertTo-Json -Depth $Depth
+    }
     $temporaryPath = $resolvedPath + '.tmp-' + [Guid]::NewGuid().ToString('N')
     $encoding = New-Object Text.UTF8Encoding($false)
     $bytes = $encoding.GetBytes($json)

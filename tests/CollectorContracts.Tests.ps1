@@ -1,5 +1,7 @@
 $modulePath = Join-Path $PSScriptRoot '..\src\Core\WinIR.Core.psm1'
 Import-Module $modulePath -Force
+$capabilityModulePath = Join-Path $PSScriptRoot '..\src\Capability\WinIR.Capability.psm1'
+Import-Module $capabilityModulePath -Force
 
 $collectorPath = Join-Path $PSScriptRoot '..\Invoke-WinIRCollector.ps1'
 $tokens = $null
@@ -187,6 +189,9 @@ Describe 'Source coverage and objective aggregation contract' {
         $script:DefenderCmdletCoverageRows = New-Object 'System.Collections.Generic.List[object]'
         $script:OperationResults = New-Object 'System.Collections.Generic.List[object]'
         $script:SecurityProductCount = 0
+        $script:PartialCollection = $false
+        $script:CapabilityRecords = @()
+        $script:WindowsSupportDecision = [PSCustomObject]@{ PlatformClass = 'Client' }
         $script:BrowserHistorySourceIds = New-Object 'System.Collections.Generic.List[string]'
         $script:CollectMessagingArtifacts = $false
         $script:SelectionCoverageRows = New-Object 'System.Collections.Generic.List[object]'
@@ -240,6 +245,29 @@ Describe 'Source coverage and objective aggregation contract' {
         $row = Get-CollectionObjectiveRows |
             Where-Object { $_.Objective -eq 'Endpoint protection evidence' }
         $row.Status | Should Be 'Missing'
+    }
+
+    It 'treats unavailable SecurityCenter2 as covered on Windows Server without attempting the provider' {
+        $script:WindowsSupportDecision = [PSCustomObject]@{ PlatformClass = 'Server' }
+        $script:CapabilityRecords = @(
+            New-WinIRCapabilityRecord 'cim.securitycenter' 'Unavailable' 'root/SecurityCenter2:AntiVirusProduct; localized invalid namespace'
+        )
+        $script:DefenderCmdletCoverageRows.Add([PSCustomObject]@{
+            Status = 'Collected'
+        })
+
+        $row = Get-CollectionObjectiveRows |
+            Where-Object { $_.Objective -eq 'Endpoint protection evidence' }
+        $row.Status | Should Be 'Success'
+        $coverage = Get-SourceCoverageRows |
+            Where-Object { $_.SourceId -eq 'endpoint.security-products' }
+        $coverage.State | Should Be 'NotApplicable'
+        $coverage.Attempted | Should Be 0
+        $script:PartialCollection | Should Be $false
+        @(
+            $script:OperationResults |
+                Where-Object { $_.Target -eq 'SecurityCenter2 AntiVirusProduct' }
+        ).Count | Should Be 0
     }
 
     It 'requires both core registry hives and reports total absence as Missing' {

@@ -4,6 +4,18 @@ All notable changes to WinIR Collector are documented in this file.
 
 The project follows semantic versioning while it is pre-1.0: breaking changes increment the minor version, and backward-compatible fixes increment the patch version.
 
+## [Unreleased]
+
+### Changed
+
+- The default collection profile is now `Deep`, so `-OutputDirectory` alone requests the most comprehensive built-in non-sensitive collection.
+- Added `-IncludeSensitiveArtifacts` as a single opt-in for the existing sensitive registry, messaging metadata, and sensitive messaging scopes while preserving the granular switches and system-volume safeguards.
+- Completed real Administrator Deep E2E validation on Windows Server 2022 Standard build 20348; Windows 11 is now the only pending real E2E target, while Server 2019/2025 remain compatibility targets without planned real E2E campaigns.
+
+### Fixed
+
+- Skip the optional `root\SecurityCenter2` antivirus-product query when `cim.securitycenter` is unavailable, and record the source as `NotApplicable` instead of making expected Windows Server provider absence a partial collection.
+
 ## [0.1.3] - 2026-08-09
 
 ### Added

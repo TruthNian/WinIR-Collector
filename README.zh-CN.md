@@ -111,7 +111,7 @@ WinIR Collector 目前是私有的版本化发布，采用 [Apache License 2.0](
 - 使用 64 位 Windows PowerShell 5.1 或更高版本；
 - 使用管理员权限；
 - 兼容目标为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，以及 Windows Server 2019/2022/2025；每项能力仍会独立探测并写入包中；
-- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；GitHub 托管 Server 2022/2025 已通过测试和只读探针。真实 Windows 11 与 Server 2022 E2E 计划在发布后补测，Server 2019/2025 暂不声明真实 E2E 已通过；
+- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；v0.1.4 开发期间又在 Windows Server 2022 Standard build 20348 完成真实管理员 Deep E2E，证据包、离线分析、阶段、错误与清理门禁均通过。当前只剩 Windows 11 计划补做真实管理员 E2E；Server 2019/2025 仍是兼容目标，但不安排真实 E2E；
 - 优先输出到 NTFS/exFAT 外置取证盘；
 - 先采集、后查杀；不要在采集前重启或运行样本；
 - 脚本默认拒绝 UNC、映射驱动器、重解析点路径和系统盘输出。
@@ -159,24 +159,12 @@ FAT32 模式只允许 `MaxTotalMB` 为 2048 至 3072 MiB。较小预算可能减
 
 ## 快速开始
 
-标准外接盘采集：
+默认进行最全面的内置非敏感采集，只需指定证据输出目录：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
-  -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -LookbackDays 90
-```
-
-直接提供一个指标：
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass `
-  -File ".\Invoke-WinIRCollector.ps1" `
-  -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -Indicator "203.0.113.10"
+  -OutputDirectory "E:\ForensicEvidence"
 ```
 
 提供多个指标时，推荐使用文件：
@@ -185,21 +173,19 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
   -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
   -IndicatorFile ".\case-indicators.txt"
 ```
 
-可选消息投递层：
+明确授权后，一次启用全部内置敏感证据范围：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
   -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -IncludeMessagingArtifacts
+  -IncludeSensitiveArtifacts
 ```
 
-`IncludeSensitiveMessagingData` 会自动启用 `IncludeMessagingArtifacts`。通用机制、Defender、浏览器和近期投递证据始终先于可选消息数据采集；消息数据只使用这些阶段完成后的剩余预算，不会预先挤占通用证据容量。
+默认 `Deep` 配置不会启用显式管控的敏感注册表或消息正文范围。`-IncludeSensitiveArtifacts` 会通过内置最小权限策略请求这些既有范围，但不会绕过系统盘、FAT32 或策略限制。
 
 ## 命令与参数完整参考
 
@@ -237,7 +223,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 | 参数 | 类型 / 默认值 | 含义与用法 |
 | --- | --- | --- |
-| `-CollectionProfile <Quick|Standard|Deep>` | `string`；默认 `Standard` | 选择版本化的事件、候选枚举及可选采集器计划。Quick 追求低影响；Standard 增加扩展易失执行上下文；Deep 还会请求扩展平台证据和更大的有界发现范围。实际策略文档及哈希会随包保存。 |
+| `-CollectionProfile <Quick|Standard|Deep>` | `string`；默认 `Deep` | 选择版本化的事件、候选枚举及可选采集器计划。默认使用 Deep，使 `-OutputDirectory` 单参数即可请求最全面的内置非敏感采集。Quick 追求低影响；Standard 增加扩展易失执行上下文；Deep 还会请求扩展平台证据和更大的有界发现范围。实际策略文档及哈希会随包保存。 |
 | `-ResumeFrom <staging 路径>` | `string`；默认空 | 从明确指定的 WinIR 中断 staging 恢复。脚本先验证配置绑定和已提交证据哈希，删除未提交文件、截断各日志写入尾部，再重新执行被中断阶段。不得把任意目录传给该参数。 |
 | `-ReceiptSigningCertificateThumbprint <指纹>` | `string`；默认空 | ZIP 验证完成后，用具有私钥的证书为权威外部 `.receipt.json` 创建分离 CMS 签名。未签名回执仍有完整性绑定，但不能认证操作方。 |
 | `-ReceiptSigningCertificateStoreLocation <CurrentUser|LocalMachine>` | `string`；默认 `CurrentUser` | 选择回执签名证书所在存储区；独立验证时应固定预期证书或指纹。 |
@@ -264,6 +250,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 | 参数 | 类型 / 默认值 | 含义与用法 |
 | --- | --- | --- |
+| `-IncludeSensitiveArtifacts` | `switch`；默认关闭 | 一次启用全部内置敏感范围：SAM/SECURITY 注册表、消息元数据、选定消息数据库和敏感通知数据。内置敏感数据策略仍会限制用户、应用、数据类别和回溯期；该开关不会绕过 FAT32 或系统盘安全规则。 |
 | `-IncludeSensitiveRegistryHives` | `switch`；默认关闭 | 额外导出 `HKLM\SAM` 和 `HKLM\SECURITY` 注册表配置单元。它们可能包含本地账户、LSA 与其他凭据相关材料；仅在案件授权、访问控制和保管方案明确时使用。示例：`-IncludeSensitiveRegistryHives`。 |
 | `-IncludeMessagingArtifacts` | `switch`；默认关闭 | 启用受支持通信客户端目录的有限采集层：近期投递候选、日志、配置/元数据和有边界的目录清单。它使用 `LookbackDays`，默认不采集完整消息数据库，避免在不相关案件中扩大隐私范围。示例：`-IncludeMessagingArtifacts`。 |
 | `-IncludeSensitiveMessagingData` | `switch`；默认关闭 | 采集所支持通信客户端的选定数据库、LevelDB 状态及敏感通知数据库；其中可能含有私人消息内容、令牌或会话信息。该开关会自动启用 `-IncludeMessagingArtifacts`，要求 `-MaxTotalMB` 至少为 5120 MiB，且不能使用 FAT/FAT32 输出盘。若输出到系统盘，还必须同时使用 `-AllowHighImpactSystemVolumeCollection`。仅在明确授权并有保管措施时使用。 |
@@ -279,6 +266,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 ### 关键组合与限制
 
+- `-IncludeSensitiveArtifacts` 会启用现有三个敏感/通信开关；在默认 6144 MiB 预算和 NTFS/exFAT 证据盘上，无需再增加容量参数。
 - `-IncludeSensitiveMessagingData` 会自动启用 `-IncludeMessagingArtifacts`；前者要求 `-MaxTotalMB 5120` 或更高。
 - FAT/FAT32 输出盘只允许 `-MaxTotalMB 2048` 至 `3072`，因此不能运行敏感消息数据库模式。优先使用 NTFS 或 exFAT。
 - 输出到系统盘时，单独使用 `-AllowSystemVolumeOutput` 会启用低影响限制；若确有消息采集或原始配置的预算需求，才额外使用 `-AllowHighImpactSystemVolumeCollection`。
@@ -291,11 +279,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\Invoke-WinIRCollector.ps1" `
   -OutputDirectory "E:\ForensicEvidence" `
-  -CaseId "IR-20260803-H01" `
-  -MaxTotalMB 6144 `
   -IndicatorFile ".\case-indicators.csv" `
-  -IncludeSensitiveRegistryHives `
-  -IncludeSensitiveMessagingData
+  -IncludeSensitiveArtifacts
 ```
 
 ## 指标文件

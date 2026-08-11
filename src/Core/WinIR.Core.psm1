@@ -349,11 +349,42 @@ function Get-WinIRBudgetCeiling {
     }
 }
 
+function Resolve-WinIRCollectionOptions {
+    [CmdletBinding()]
+    param(
+        [ValidateSet('Quick', 'Standard', 'Deep')]
+        [string]$CollectionProfile = 'Deep',
+
+        [bool]$IncludeSensitiveArtifacts = $false,
+        [bool]$IncludeSensitiveRegistryHives = $false,
+        [bool]$IncludeMessagingArtifacts = $false,
+        [bool]$IncludeSensitiveMessagingData = $false
+    )
+
+    if ($IncludeSensitiveArtifacts) {
+        $IncludeSensitiveRegistryHives = $true
+        $IncludeMessagingArtifacts = $true
+        $IncludeSensitiveMessagingData = $true
+    }
+    elseif ($IncludeSensitiveMessagingData) {
+        $IncludeMessagingArtifacts = $true
+    }
+
+    return [PSCustomObject]@{
+        CollectionProfile = $CollectionProfile
+        IncludeSensitiveArtifacts = $IncludeSensitiveArtifacts
+        IncludeSensitiveRegistryHives = $IncludeSensitiveRegistryHives
+        IncludeMessagingArtifacts = $IncludeMessagingArtifacts
+        IncludeSensitiveMessagingData = $IncludeSensitiveMessagingData
+    }
+}
+
 Export-ModuleMember -Function @(
     'ConvertTo-WinIRProcessArgument',
     'Get-WinIRStableId',
     'Get-WinIRIndicatorMetadataAggregate',
     'Get-WinIRObjectiveStatus',
     'Get-WinIRFinalStatus',
-    'Get-WinIRBudgetCeiling'
+    'Get-WinIRBudgetCeiling',
+    'Resolve-WinIRCollectionOptions'
 )

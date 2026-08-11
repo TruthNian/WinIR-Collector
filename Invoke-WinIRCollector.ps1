@@ -34,6 +34,9 @@
 .PARAMETER MaxTotalMB
     Maximum uncompressed staging size. Default: 6144 MiB. FAT/FAT32 output requires an explicitly reduced value between 2048 and 3072 MiB so that the final ZIP remains safely below the 4 GiB single-file limit.
 
+.PARAMETER IncludeSensitiveArtifacts
+    One-step opt-in for all built-in privacy-sensitive evidence scopes. This enables sensitive registry hives, messaging metadata, and selected sensitive messaging databases. It does not bypass the built-in sensitive-data policy or system-volume safety switches.
+
 .PARAMETER IncludeSensitiveRegistryHives
     Also save the SAM and SECURITY registry hives. These contain sensitive credential-related material and should only be used when required.
 
@@ -74,7 +77,7 @@
     Certificate-store location used with ReceiptSigningCertificateThumbprint. CurrentUser is the default; LocalMachine is also supported.
 
 .PARAMETER CollectionProfile
-    Versioned Quick, Standard, or Deep acquisition profile. The profile controls event queries, optional execution context, platform expansion, candidate enumeration, and protected candidate-copy budgets.
+    Versioned Quick, Standard, or Deep acquisition profile. Deep is the default so that OutputDirectory alone requests the most comprehensive built-in non-sensitive collection. The profile controls event queries, optional execution context, platform expansion, candidate enumeration, and protected candidate-copy budgets.
 
 .PARAMETER CandidatePolicyPath
     Optional local path to a custom version-1 candidate-ranking policy.
@@ -110,10 +113,13 @@
     Explicit emergency exception allowing an unsigned custom event profile. The exception is recorded in package metadata.
 
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -CaseId IR-20260729-H01
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence
 
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -CaseId IR-20260729-H01 -Indicator 203.0.113.10 -KeepStaging
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -IndicatorFile .\case-indicators.txt
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-WinIRCollector.ps1 -OutputDirectory E:\Evidence -IncludeSensitiveArtifacts
 
 .NOTES
     Run from an elevated Administrator PowerShell prompt. Do not run antivirus scans, install EDR, reboot, or clean the host first. The resulting package contains sensitive host and user metadata. Encrypt and control access to it during transport and analysis.
@@ -153,6 +159,9 @@ param(
     [string]$IndicatorFile = '',
 
     [Parameter()]
+    [switch]$IncludeSensitiveArtifacts,
+
+    [Parameter()]
     [switch]$IncludeSensitiveRegistryHives,
 
     [Parameter()]
@@ -185,7 +194,7 @@ param(
 
     [Parameter()]
     [ValidateSet('Quick', 'Standard', 'Deep')]
-    [string]$CollectionProfile = 'Standard',
+    [string]$CollectionProfile = 'Deep',
 
     [Parameter()]
     [string]$CandidatePolicyPath = '',
@@ -316,6 +325,16 @@ $PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec'] = 30
 
 $CollectorVersion = '0.1.3'
 $CollectorSourceCommit = 'development'
+$effectiveCollectionOptions = Resolve-WinIRCollectionOptions `
+    -CollectionProfile $CollectionProfile `
+    -IncludeSensitiveArtifacts ([bool]$IncludeSensitiveArtifacts) `
+    -IncludeSensitiveRegistryHives ([bool]$IncludeSensitiveRegistryHives) `
+    -IncludeMessagingArtifacts ([bool]$IncludeMessagingArtifacts) `
+    -IncludeSensitiveMessagingData ([bool]$IncludeSensitiveMessagingData)
+$CollectionProfile = [string]$effectiveCollectionOptions.CollectionProfile
+$IncludeSensitiveRegistryHives = [bool]$effectiveCollectionOptions.IncludeSensitiveRegistryHives
+$IncludeMessagingArtifacts = [bool]$effectiveCollectionOptions.IncludeMessagingArtifacts
+$IncludeSensitiveMessagingData = [bool]$effectiveCollectionOptions.IncludeSensitiveMessagingData
 $script:ReceiptSigningCertificate = $null
 if (-not [string]::IsNullOrWhiteSpace($ReceiptSigningCertificateThumbprint)) {
     $script:ReceiptSigningCertificate = Get-WinIRCertificateByThumbprint -Thumbprint $ReceiptSigningCertificateThumbprint -StoreLocation $ReceiptSigningCertificateStoreLocation -RequirePrivateKey
@@ -681,6 +700,7 @@ $configurationBindingText = @(
     ('LookbackDays={0}' -f $LookbackDays),
     ('MaxFileMB={0}' -f $MaxFileMB),
     ('MaxTotalMB={0}' -f $MaxTotalMB),
+    ('IncludeSensitiveArtifacts={0}' -f [bool]$IncludeSensitiveArtifacts),
     ('IncludeSensitiveRegistryHives={0}' -f [bool]$IncludeSensitiveRegistryHives),
     ('IncludeMessagingArtifacts={0}' -f [bool]$IncludeMessagingArtifacts),
     ('IncludeSensitiveMessagingData={0}' -f [bool]$IncludeSensitiveMessagingData),
@@ -1159,7 +1179,10 @@ function Save-CollectionCheckpoint {
         writerOffsets = $offsets
         state = Get-CollectionCheckpointState
     }
-    [void](Write-WinIRAtomicJson -Path $script:CheckpointPath -InputObject $document -Depth 40)
+    $checkpointWrite = Write-WinIRAtomicJson -Path $script:CheckpointPath -InputObject $document -Depth 40 -Compress
+    if ([int64]$checkpointWrite.SizeBytes -gt 64MB) {
+        throw "Checkpoint exceeded its 64 MiB resumability boundary: $($checkpointWrite.SizeBytes) bytes."
+    }
 }
 
 $categoryDirectories = @(
@@ -6725,15 +6748,21 @@ function Invoke-DefenderEvidenceCollection {
     Invoke-DefenderCmdletCapture 'Get-MpThreatDetection' '12_Defender\threat_detections.xml' 'Windows Defender detection history' { Get-MpThreatDetection } -ForceArray
     Export-CsvArtifact '12_Defender\defender_cmdlet_coverage.csv' $script:DefenderCmdletCoverageRows.ToArray() 'Defender' 'Per-cmdlet Defender evidence coverage, including expected service-unavailable states'
 
-    [void](Invoke-IsolatedCollectionOperation 'Defender' 'SecurityCenter2 AntiVirusProduct' {
-        $securityProducts = @(
-            Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName 'AntiVirusProduct' |
-                Select-Object displayName, instanceGuid, pathToSignedProductExe,
-                    pathToSignedReportingExe, productState, timestamp
-        )
-        $script:SecurityProductCount = $securityProducts.Count
-        Export-CsvArtifact '12_Defender\security_center_antivirus_products.csv' $securityProducts 'Defender' 'Registered endpoint antivirus products'
-    })
+    $securityCenterApplicable = Test-WinIRSecurityCenterApplicable -CapabilityRecords $script:CapabilityRecords -PlatformClass ([string]$script:WindowsSupportDecision.PlatformClass)
+    if (-not $securityCenterApplicable) {
+        Write-Log 'Skipping SecurityCenter2 AntiVirusProduct because the provider is unavailable and not applicable on this Windows Server host.'
+    }
+    else {
+        [void](Invoke-IsolatedCollectionOperation 'Defender' 'SecurityCenter2 AntiVirusProduct' {
+            $securityProducts = @(
+                Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName 'AntiVirusProduct' |
+                    Select-Object displayName, instanceGuid, pathToSignedProductExe,
+                        pathToSignedReportingExe, productState, timestamp
+            )
+            $script:SecurityProductCount = $securityProducts.Count
+            Export-CsvArtifact '12_Defender\security_center_antivirus_products.csv' $securityProducts 'Defender' 'Registered endpoint antivirus products'
+        })
+    }
 
     $defenderRoot = Join-Path $env:ProgramData 'Microsoft\Windows Defender'
     $defenderSupport = Join-Path $defenderRoot 'Support'
@@ -6934,6 +6963,13 @@ function Update-CoreObjectiveSourceCoverage {
     }
     [void](Register-SourceCoverage -SourceId 'defender.cmdlets' -CollectorId 'Defender' -State $defenderCmdletState -Target 'Defender PowerShell cmdlets' -Required:$true -Discovered $defenderRows.Count -Attempted $defenderRows.Count -Collected $defenderCollectedCount -ConsistencyMode 'LiveApiSnapshot' -AnalyticalImpact 'Defender status, exclusions, and detection state may be unavailable')
 
+    $securityCenterCapability = @(
+        $script:CapabilityRecords |
+            Where-Object { ([string]$_.CapabilityId) -eq 'cim.securitycenter' } |
+            Select-Object -Last 1
+    )
+    $securityCenterApplicable = Test-WinIRSecurityCenterApplicable -CapabilityRecords $script:CapabilityRecords -PlatformClass ([string]$script:WindowsSupportDecision.PlatformClass)
+    $securityCenterCapabilityEvidence = if ($securityCenterCapability.Count -gt 0) { [string]$securityCenterCapability[0].Evidence } else { '' }
     $securityProductOperation = @(
         $script:OperationResults |
             Where-Object {
@@ -6943,14 +6979,19 @@ function Update-CoreObjectiveSourceCoverage {
             Select-Object -Last 1
     )
     $securityProductOperationSucceeded = (($securityProductOperation.Count -gt 0) -and $securityProductOperation[0].Success)
-    $securityProductState = if ($securityProductOperationSucceeded) {
+    $securityProductState = if (-not $securityCenterApplicable) {
+        'NotApplicable'
+    }
+    elseif ($securityProductOperationSucceeded) {
         if ($script:SecurityProductCount -gt 0) { 'Collected' } else { 'Empty' }
     }
     else {
         'Failed'
     }
     $securityProductCollected = if ($securityProductOperationSucceeded) { $script:SecurityProductCount } else { 0 }
-    [void](Register-SourceCoverage -SourceId 'endpoint.security-products' -CollectorId 'Defender' -State $securityProductState -Target 'SecurityCenter2 AntiVirusProduct' -Required:$true -Discovered $securityProductCollected -Attempted 1 -Collected $securityProductCollected -ConsistencyMode 'LiveCimSnapshot' -AnalyticalImpact 'Installed endpoint protection products may be unknown')
+    $securityProductAttempted = if (-not $securityCenterApplicable) { 0 } else { 1 }
+    $securityProductMessage = if (-not $securityCenterApplicable) { "Capability cim.securitycenter is unavailable and not applicable on this Windows Server host; provider query was not attempted. $securityCenterCapabilityEvidence".Trim() } else { '' }
+    [void](Register-SourceCoverage -SourceId 'endpoint.security-products' -CollectorId 'Defender' -State $securityProductState -Target 'SecurityCenter2 AntiVirusProduct' -Required:$true -Discovered $securityProductCollected -Attempted $securityProductAttempted -Collected $securityProductCollected -ConsistencyMode 'CapabilityGatedLiveCimSnapshot' -Message $securityProductMessage -AnalyticalImpact 'Installed endpoint protection products may be unknown')
 
     [void](Set-ArtifactSetCoverage 'volatile.final.processes' 'VolatileCore' @(
         '01_Volatile\final_processes.csv'
@@ -7427,6 +7468,7 @@ try {
             MaxTotalMB = $MaxTotalMB
             ConfiguredMaxTotalMB = $configuredMaxTotalMB
             MaxRuntimeMinutes = $effectiveMaxRuntimeMinutes
+            IncludeSensitiveArtifacts = [bool]$IncludeSensitiveArtifacts
             IncludeSensitiveRegistryHives = [bool]$IncludeSensitiveRegistryHives
             IncludeMessagingArtifacts = [bool]$script:CollectMessagingArtifacts
             IncludeSensitiveMessagingData = [bool]$IncludeSensitiveMessagingData
@@ -7667,7 +7709,10 @@ IMPORTANT
         $script:InitialDnsCache = @()
         if (Get-Command -Name Get-DnsClientCache -ErrorAction SilentlyContinue) {
             $script:InitialDnsCache = @(Invoke-SafeArrayQuery 'InitialVolatile' 'Get-DnsClientCache' {
-                Get-DnsClientCache
+                Get-DnsClientCache |
+                    Select-Object Entry, Name, Data, DataLength, Type, Status,
+                        Section, TimeToLive, Caption, Description, ElementName,
+                        InstanceID
             })
             Export-CsvArtifact '03_Network\dns_client_cache.csv' $script:InitialDnsCache 'Network' 'Local DNS cache; no new DNS query performed'
         }
@@ -9869,6 +9914,7 @@ TSV field truncations: $script:TsvFieldTruncationCount
 TSV row truncations: $script:TsvRowTruncationCount
 Registered evidence bytes: $script:CollectedBytes
 Registered evidence MiB: $([Math]::Round($script:CollectedBytes / 1MB, 2))
+Sensitive umbrella requested: $([bool]$IncludeSensitiveArtifacts)
 Sensitive registry hives included: $([bool]$IncludeSensitiveRegistryHives)
 Messaging artifacts included: $([bool]$script:CollectMessagingArtifacts)
 Sensitive messaging databases included: $([bool]$IncludeSensitiveMessagingData)

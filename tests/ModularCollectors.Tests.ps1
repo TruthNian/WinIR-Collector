@@ -49,6 +49,36 @@ Describe 'Versioned modular collector contracts' {
     }
 }
 
+Describe 'Capability state lookup' {
+    It 'treats localized unavailable SecurityCenter2 evidence as not applicable on Windows Server' {
+        $localizedInvalidNamespace = -join @(
+            [char]0x65E0,
+            [char]0x6548,
+            [char]0x547D,
+            [char]0x540D,
+            [char]0x7A7A,
+            [char]0x95F4
+        )
+        $records = @(
+            New-WinIRCapabilityRecord 'cim.securitycenter' 'Unavailable' ('root/SecurityCenter2:AntiVirusProduct; ' + $localizedInvalidNamespace)
+        )
+
+        (Get-WinIRCapabilityState -CapabilityRecords $records -CapabilityId 'cim.securitycenter') | Should Be 'Unavailable'
+        (Test-WinIRSecurityCenterApplicable -CapabilityRecords $records -PlatformClass Server) | Should Be $false
+        (Test-WinIRSecurityCenterApplicable -CapabilityRecords $records -PlatformClass Client) | Should Be $true
+    }
+
+    It 'distinguishes available and missing capability records' {
+        $records = @(
+            New-WinIRCapabilityRecord 'cim.securitycenter' 'Available' 'root/SecurityCenter2:AntiVirusProduct'
+        )
+
+        (Get-WinIRCapabilityState -CapabilityRecords $records -CapabilityId 'cim.securitycenter') | Should Be 'Available'
+        (Test-WinIRSecurityCenterApplicable -CapabilityRecords $records -PlatformClass Server) | Should Be $true
+        (Get-WinIRCapabilityState -CapabilityRecords $records -CapabilityId 'cim.missing-provider') | Should Be 'Unknown'
+    }
+}
+
 Describe 'Windows support policy' {
     It 'accepts the documented client/server baseline and rejects older or 32-bit hosts' {
         $client = Get-WinIRWindowsSupportDecision 14393 ([Version]'5.1') $true $true 1 'Windows client fixture'

@@ -76,11 +76,14 @@ function Get-WinIRPersistenceTextHash {
 function Resolve-WinIRPersistencePath {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true)][string]$Value,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value,
         [string]$WorkingDirectory = '',
         [string]$SystemRoot = $env:SystemRoot
     )
 
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return ''
+    }
     try {
         $candidate = [Environment]::ExpandEnvironmentVariables(
             $Value.Trim().Trim([char[]]@('"', "'", ' ', "`t", ',', ';', '(', ')'))

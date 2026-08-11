@@ -57,6 +57,13 @@ function New-TestCheckpointDocument {
 }
 
 Describe 'Atomic checkpoint rollback boundary' {
+    It 'keeps live checkpoint output compact and within its resume reader boundary' {
+        $collectorText = [IO.File]::ReadAllText((Join-Path $repositoryRoot 'Invoke-WinIRCollector.ps1'))
+        $collectorText | Should Match 'Write-WinIRAtomicJson[^\r\n]+-Compress'
+        $collectorText | Should Match 'Checkpoint exceeded its 64 MiB resumability boundary'
+        $collectorText | Should Match 'Get-DnsClientCache\s*\|\s*Select-Object Entry, Name, Data, DataLength'
+    }
+
     It 'serializes empty generic collector ledgers on Windows PowerShell 5.1' {
         $collectorPath = Join-Path $repositoryRoot 'Invoke-WinIRCollector.ps1'
         $tokens = $null
@@ -130,6 +137,27 @@ Describe 'Atomic checkpoint rollback boundary' {
         $readback.runId | Should Be 'run-two'
         $readback.sequence | Should Be 2
         @(Get-ChildItem -LiteralPath $TestDrive -Filter 'atomic.json.tmp-*' -Force).Count | Should Be 0
+    }
+
+    It 'can write a compact checkpoint without changing its read contract' {
+        $prettyPath = Join-Path $TestDrive 'pretty.json'
+        $compactPath = Join-Path $TestDrive 'compact.json'
+        $rows = @(1..100 | ForEach-Object {
+            [PSCustomObject]@{ Id = $_; Name = ('fixture-' + $_); Value = ('A' * 128) }
+        })
+        $document = [ordered]@{
+            schemaVersion = '1.0.0'
+            runId = 'compact-run'
+            configurationHash = ('D' * 64)
+            sequence = 3
+            rows = $rows
+        }
+        $pretty = Write-WinIRAtomicJson -Path $prettyPath -InputObject $document -Depth 8
+        $compact = Write-WinIRAtomicJson -Path $compactPath -InputObject $document -Depth 8 -Compress
+        ([int64]$compact.SizeBytes -lt [int64]$pretty.SizeBytes) | Should Be $true
+        $readback = Read-WinIRCheckpoint $compactPath
+        $readback.runId | Should Be 'compact-run'
+        @($readback.rows).Count | Should Be 100
     }
 
     It 'removes uncommitted files and truncates every writer to its committed offset' {

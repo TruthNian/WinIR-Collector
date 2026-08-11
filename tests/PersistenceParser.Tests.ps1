@@ -6,6 +6,12 @@ Describe 'Structured persistence-reference parser' {
         @(Get-WinIRPersistenceReferences -CommandLine '' -SourceKind 'ServiceImage' -Source 'empty-fixture').Count | Should Be 0
     }
 
+    It 'ignores an explicit empty command-line argument' {
+        $rows = @(Get-WinIRPersistenceReferences -CommandLine 'cmd.exe "" /c whoami' -SourceKind ScheduledTask -Source 'empty-argument-fixture')
+        @($rows | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.RawValue) }).Count | Should Be 0
+        @($rows | Where-Object { $_.Role -eq 'PrimaryExecutable' }).Count | Should Be 1
+    }
+
     It 'parses a quoted service image and a shell-wrapped payload as distinct roles' {
         $quoted = @(Get-WinIRPersistenceReferences -CommandLine '"C:\Program Files\Vendor\agent.exe" --service' -SourceKind ServiceImage -Source 'Service Agent')
         @($quoted | Where-Object { $_.Role -eq 'PrimaryExecutable' -and $_.NormalizedPath -eq 'C:\Program Files\Vendor\agent.exe' }).Count | Should Be 1

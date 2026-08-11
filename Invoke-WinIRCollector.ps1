@@ -1179,7 +1179,10 @@ function Save-CollectionCheckpoint {
         writerOffsets = $offsets
         state = Get-CollectionCheckpointState
     }
-    [void](Write-WinIRAtomicJson -Path $script:CheckpointPath -InputObject $document -Depth 40)
+    $checkpointWrite = Write-WinIRAtomicJson -Path $script:CheckpointPath -InputObject $document -Depth 40 -Compress
+    if ([int64]$checkpointWrite.SizeBytes -gt 64MB) {
+        throw "Checkpoint exceeded its 64 MiB resumability boundary: $($checkpointWrite.SizeBytes) bytes."
+    }
 }
 
 $categoryDirectories = @(
@@ -7706,7 +7709,10 @@ IMPORTANT
         $script:InitialDnsCache = @()
         if (Get-Command -Name Get-DnsClientCache -ErrorAction SilentlyContinue) {
             $script:InitialDnsCache = @(Invoke-SafeArrayQuery 'InitialVolatile' 'Get-DnsClientCache' {
-                Get-DnsClientCache
+                Get-DnsClientCache |
+                    Select-Object Entry, Name, Data, DataLength, Type, Status,
+                        Section, TimeToLive, Caption, Description, ElementName,
+                        InstanceID
             })
             Export-CsvArtifact '03_Network\dns_client_cache.csv' $script:InitialDnsCache 'Network' 'Local DNS cache; no new DNS query performed'
         }

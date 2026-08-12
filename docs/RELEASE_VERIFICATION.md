@@ -1,8 +1,8 @@
 # WinIR Collector 发布、来源与离线验证指南
 
-## 1. v0.1.3 的默认信任模型
+## 1. v0.1.4 的默认信任模型
 
-v0.1.3 的 GitHub 托管发布默认不持有共享私钥，也不要求 `WINIR_RELEASE_SSH_KEY`。正式发布链为：
+v0.1.4 的 GitHub 托管发布默认不持有共享私钥，也不要求 `WINIR_RELEASE_SSH_KEY`。正式发布链为：
 
 ```text
 annotated Git tag 与精确 source commit/tree
@@ -23,9 +23,9 @@ annotated Git tag 与精确 source commit/tree
 
 `build/New-WinIRRelease.ps1` 的默认无签名输出包含四个文件：
 
-- `WinIR-Collector-v0.1.3.zip`：完整操作员包；
-- `WinIR-Collector-v0.1.3.ps1`：可直接部署的自包含单文件采集器；
-- `WinIR-Collector-v0.1.3.provenance.json`：与 ZIP 内 provenance 字节一致；
+- `WinIR-Collector-v0.1.4.zip`：完整操作员包；
+- `WinIR-Collector-v0.1.4.ps1`：可直接部署的自包含单文件采集器；
+- `WinIR-Collector-v0.1.4.provenance.json`：与 ZIP 内 provenance 字节一致；
 - `SHA256SUMS`：精确覆盖上述三个版本化产物。
 
 若显式传入 `-SshSigningKeyPath` 和 `-SshSigningIdentity`，还会生成可选的 `SHA256SUMS.sig`，namespace 固定为 `winir-release`。Git tag 可以是普通 annotated tag；维护者也可以在受控本地环境创建 SSH-signed annotated tag。默认 GitHub workflow 接受未签名 annotated tag；若 tag 中存在 SSH 签名，则使用仓库信任目录验证并对无效签名 fail closed。
@@ -39,14 +39,14 @@ annotated Git tag 与精确 source commit/tree
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\tools\Verify-WinIRRelease.ps1" `
-  -ReleaseZipPath ".\WinIR-Collector-v0.1.3.zip" `
+  -ReleaseZipPath ".\WinIR-Collector-v0.1.4.zip" `
   -HashManifestPath ".\SHA256SUMS"
 ```
 
 成功输出必须至少包含：
 
 - `Verified: True`；
-- `Version: 0.1.3`；
+- `Version: 0.1.4`；
 - `DirtyBuild: False`；
 - `SignatureVerified: False`（默认无签名发布的预期值）；
 - 预期的 source commit、source tree、ZIP SHA-256 和条目数。
@@ -55,7 +55,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 ## 4. GitHub OIDC 产物证明
 
-GitHub 不向个人账户名下的私有仓库提供 artifact attestation，因此私有 v0.1.3 没有 OIDC 证明。发布工作流只在仓库公开时执行证明步骤；跳过证明不会跳过测试、确定性构建、离线验证、Actions artifact 或 Release 发布。
+GitHub 不向个人账户名下的私有仓库提供 artifact attestation，因此私有 v0.1.4 没有 OIDC 证明。发布工作流只在仓库公开时执行证明步骤；跳过证明不会跳过测试、确定性构建、离线验证、Actions artifact 或 Release 发布。
 
 如果未来某个 Release 的说明明确列出 OIDC 证明，联网并通过 GitHub CLI 登录后可以验证：
 
@@ -73,7 +73,7 @@ gh attestation verify ".\WinIR-Collector-vX.Y.Z.zip" `
 ```powershell
 & .\build\New-WinIRRelease.ps1 `
   -OutputDirectory .\dist `
-  -Version 0.1.3 `
+  -Version 0.1.4 `
   -SshSigningKeyPath "X:\MaintainerKeys\winir-release" `
   -SshSigningIdentity "maintainer@example.invalid"
 ```
@@ -83,7 +83,7 @@ gh attestation verify ".\WinIR-Collector-vX.Y.Z.zip" `
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File ".\tools\Verify-WinIRRelease.ps1" `
-  -ReleaseZipPath ".\WinIR-Collector-v0.1.3.zip" `
+  -ReleaseZipPath ".\WinIR-Collector-v0.1.4.zip" `
   -HashManifestPath ".\SHA256SUMS" `
   -SignaturePath ".\SHA256SUMS.sig" `
   -AllowedSignersPath "X:\IndependentTrust\winir.allowed_signers" `
@@ -98,12 +98,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 ```powershell
 git -c gpg.format=ssh tag -s `
   -u "X:/MaintainerKeys/winir-release" `
-  -m "WinIR Collector v0.1.3" v0.1.3
+  -m "WinIR Collector v0.1.4" v0.1.4
 ```
 
 ## 6. 维护者默认构建流程
 
-正式构建要求工作树干净、源码版本为 0.1.3、所有门禁通过：
+正式构建要求工作树干净、源码版本为 0.1.4、所有门禁通过：
 
 ```powershell
 & .\tests\Run-Tests.ps1
@@ -116,7 +116,7 @@ if ($findings.Count -gt 0) { throw "Analyzer gate failed" }
 
 & .\build\New-WinIRRelease.ps1 `
   -OutputDirectory .\dist `
-  -Version 0.1.3
+  -Version 0.1.4
 ```
 
 默认发布目录不应出现 `SHA256SUMS.sig`。同一源码树在相同 Windows/.NET/PowerShell 压缩实现中重复构建时，ZIP、单文件采集器、provenance 和 `SHA256SUMS` 应逐字节一致。

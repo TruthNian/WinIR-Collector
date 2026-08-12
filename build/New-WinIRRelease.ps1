@@ -124,6 +124,8 @@ try {
         'docs\V0.1.3_VALIDATION.md',
         'docs\V0.1.3_PUBLICATION_AUDIT.md',
         'docs\V0.1.3_RELEASE_NOTES.md',
+        'docs\V0.1.4_VALIDATION.md',
+        'docs\V0.1.4_RELEASE_NOTES.md',
         'docs\OPEN_SOURCE_RELEASE_CHECKLIST.md',
         'docs\RELEASE_VERIFICATION.md',
         'schemas\README.md',

@@ -5,15 +5,15 @@
 **Language:** **English** | [简体中文](README.zh-CN.md)
 
 Main entry point: `Invoke-WinIRCollector.ps1`
-Current version: `0.1.3`
+Current version: `0.1.4`
 
-v0.1.3 is a protocol and reliability release. It adds truthful source-level coverage, one final status model, atomic checkpoint/resume, snapshot-coherent artifact sets, NTFS provenance, versioned collection policies, Job Object child process containment, independently verifiable packages, reproducible release artifacts with optional SSH signatures and conditional GitHub OIDC attestation, and a bounded offline analyzer. See [the v0.1.3 architecture](docs/V0.1.3_ARCHITECTURE.md), [engineering requirements](docs/V0.1.3_REQUIREMENTS.md), and [release verification guide](docs/RELEASE_VERIFICATION.md). The [validation record](docs/V0.1.3_VALIDATION.md) separates the real Windows 10 Administrator E2E result, hosted validation, and Windows versions that have not received real-platform E2E testing.
+v0.1.4 is a focused operator-flow and reliability release. A single `-OutputDirectory` now requests the broadest built-in non-sensitive collection, `-IncludeSensitiveArtifacts` enables every built-in sensitive scope with one explicit opt-in, and granular controls remain available. It also fixes Windows Server capability handling, persistence parsing, checkpoint size, and E2E cleanup. See the [v0.1.4 release notes](docs/V0.1.4_RELEASE_NOTES.md), [v0.1.4 validation record](docs/V0.1.4_VALIDATION.md), [v0.1.3 architecture baseline](docs/V0.1.3_ARCHITECTURE.md), and [release verification guide](docs/RELEASE_VERIFICATION.md).
 
 ## Download and install
 
 For a fixed, reviewed version, open [Releases](../../releases) and download the versioned asset named `WinIR-Collector-vX.Y.Z.zip`. It contains the collector script and the documentation needed for an offline collection. The automatically generated **Source code** archives are repository snapshots for developers; the versioned ZIP is the recommended package for operators.
 
-After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell. Before transferring it to an investigation host, run `tools\Verify-WinIRRelease.ps1` against the ZIP and `SHA256SUMS`; when online, also verify a GitHub Actions artifact attestation if that Release explicitly provides one. GitHub does not offer attestations for user-owned private repositories, so private v0.1.3 has none. The default hosted release does not require a private SSH release key. Optional SSH signatures can be verified with an independently trusted allowed-signers file when a maintainer chooses to provide one. A checksum obtained from the same untrusted download location detects corruption but does not independently authenticate the publisher.
+After extracting the package, run `Invoke-WinIRCollector.ps1` from PowerShell. Before transferring it to an investigation host, run `tools\Verify-WinIRRelease.ps1` against the ZIP and `SHA256SUMS`; when online, also verify a GitHub Actions artifact attestation if that Release explicitly provides one. GitHub does not offer attestations for user-owned private repositories, so private v0.1.4 has none. The default hosted release does not require a private SSH release key. Optional SSH signatures can be verified with an independently trusted allowed-signers file when a maintainer chooses to provide one. A checksum obtained from the same untrusted download location detects corruption but does not independently authenticate the publisher.
 
 ## Project status and open-source readiness
 
@@ -24,7 +24,8 @@ WinIR Collector is currently a private versioned release, licensed under the [Ap
 - Security reporting policy: [SECURITY.md](SECURITY.md)
 - Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Version history: [CHANGELOG.md](CHANGELOG.md)
-- v0.1.3 release notes: [docs/V0.1.3_RELEASE_NOTES.md](docs/V0.1.3_RELEASE_NOTES.md)
+- v0.1.4 release notes: [docs/V0.1.4_RELEASE_NOTES.md](docs/V0.1.4_RELEASE_NOTES.md)
+- v0.1.4 validation record: [docs/V0.1.4_VALIDATION.md](docs/V0.1.4_VALIDATION.md)
 - Public-release checklist: [docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
 - Publication audit: [docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
@@ -87,7 +88,7 @@ The collector reserves independent capacity for critical finalization, communica
 
 - Run from a **64-bit Administrator PowerShell** session on Windows PowerShell 5.1 or later.
 - The compatibility target is 64-bit Windows 10 version 1809/build 17763 or later, Windows 11, and Windows Server 2019, 2022, or 2025. Each capability is probed and recorded independently; an OS label never implies that every optional source is available.
-- v0.1.3 real Administrator E2E validation passed on Windows 10 Pro build 19045. During v0.1.4 work, a real Windows Server 2022 Standard build 20348 Administrator Deep E2E also passed its package, analyzer, stage, error, and cleanup invariants. Windows 11 is the only remaining planned real Administrator E2E target; Server 2019/2025 remain compatibility targets without a planned real E2E campaign.
+- v0.1.3 real Administrator E2E validation passed on Windows 10 Pro build 19045. v0.1.4 received real Administrator Deep E2E on Windows Server 2022 Standard build 20348 and Windows 11 Home build 26200. The Server 2022 harness passed; Windows 11 completed all 14 requested stages plus package verification, offline analysis, and cleanup, while correctly retaining `PARTIAL` because one internal collection error remained. Server 2019/2025 remain compatibility targets without a planned real E2E campaign.
 - Prefer a local NTFS or exFAT external evidence drive.
 - Collect before cleanup, rebooting, AV scans, or sample execution whenever the incident procedure permits.
 - Treat the result as sensitive evidence. Restrict access, encrypt it for transport, and preserve its chain of custody.

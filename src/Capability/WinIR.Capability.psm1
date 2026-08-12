@@ -207,7 +207,7 @@ function Get-WinIRWindowsSupportDecision {
         $reasons.Add('The Windows build could not be established.')
     }
     if ($reasons.Count -eq 0) {
-        $reasons.Add('Host meets the v0.1.3 minimum platform contract; individual capabilities remain independently assessed.')
+        $reasons.Add('Host meets the current WinIR minimum platform contract; individual capabilities remain independently assessed.')
     }
     return [PSCustomObject]@{
         SchemaVersion = '1.0.0'

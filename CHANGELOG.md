@@ -6,15 +6,27 @@ The project follows semantic versioning while it is pre-1.0: breaking changes in
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-08-12
+
 ### Changed
 
 - The default collection profile is now `Deep`, so `-OutputDirectory` alone requests the most comprehensive built-in non-sensitive collection.
 - Added `-IncludeSensitiveArtifacts` as a single opt-in for the existing sensitive registry, messaging metadata, and sensitive messaging scopes while preserving the granular switches and system-volume safeguards.
-- Completed real Administrator Deep E2E validation on Windows Server 2022 Standard build 20348; Windows 11 is now the only pending real E2E target, while Server 2019/2025 remain compatibility targets without planned real E2E campaigns.
+- Limited the active real Administrator E2E matrix to Windows 11 and Windows Server 2022, using temporary direct remoting without installing GitHub software on either lab host.
+- Added bounded, sanitized collection-error diagnostics to the E2E harness without exposing evidence paths, messages, or contents.
 
 ### Fixed
 
 - Skip the optional `root\SecurityCenter2` antivirus-product query when `cim.securitycenter` is unavailable, and record the source as `NotApplicable` instead of making expected Windows Server provider absence a partial collection.
+- Accept explicit empty persistence command-line arguments instead of failing the persistence stage.
+- Keep checkpoints compact and below the resume reader boundary by using compact JSON and flattening DNS cache records.
+- Ensure E2E watchdog cleanup removes marker-bound run roots, registrations, collector child processes, and collector-created VSS snapshots after interruption.
+
+### Verification
+
+- Real Administrator Deep E2E completed on Windows Server 2022 Standard build 20348 with package verification, offline analysis, stage, error, child-process, VSS, and cleanup gates satisfied.
+- Real Administrator Deep E2E completed on Windows 11 Home build 26200: all 14 requested stages, package verification, offline analysis, and cleanup succeeded; one internal collection error remained visible, so the collector correctly retained `PARTIAL` status instead of overstating completeness.
+- Windows Server 2019/2025 remain compatibility targets without a planned real E2E campaign.
 
 ## [0.1.3] - 2026-08-09
 

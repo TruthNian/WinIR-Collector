@@ -323,7 +323,7 @@ $script:EmbeddedPolicyDocuments = @{}
 # WINIR-BUNDLE:POLICIES-END
 $PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec'] = 30
 
-$CollectorVersion = '0.1.3'
+$CollectorVersion = '0.1.4'
 $CollectorSourceCommit = 'development'
 $effectiveCollectionOptions = Resolve-WinIRCollectionOptions `
     -CollectionProfile $CollectionProfile `

@@ -6,15 +6,15 @@
 
 主入口：`Invoke-WinIRCollector.ps1`
 
-当前版本：`0.1.3`
+当前版本：`0.1.4`
 
-v0.1.3 是一次协议与可靠性升级：新增真实的来源级覆盖账本、统一最终状态、原子检查点与恢复、同一 VSS 快照内的多文件证据集、NTFS 文件身份与 ADS/ACL 元数据、版本化采集策略、Job Object 子进程树约束、可独立验证的证据包、支持可选 SSH 签名并可在公开发布时生成 GitHub OIDC 证明的可复现发布物，以及不会修改原始 ZIP 的有界离线分析器。详细设计见 [v0.1.3 架构文档](docs/V0.1.3_ARCHITECTURE.md)、 [工程需求矩阵](docs/V0.1.3_REQUIREMENTS.md)和 [发布验证指南](docs/RELEASE_VERIFICATION.md)。[验证记录](docs/V0.1.3_VALIDATION.md) 明确区分 Windows 10 真实管理员 E2E、托管验证与尚未进行真实平台 E2E 的 Windows 版本。
+v0.1.4 是一次聚焦现场使用流程与可靠性的升级：只提供 `-OutputDirectory` 即执行最广的内置非敏感采集；需要敏感内容时，只需再加 `-IncludeSensitiveArtifacts`，同时保留全部细粒度参数。本版本还修复 Windows Server 能力判断、持久化解析、检查点体积和 E2E 清理问题。详见 [v0.1.4 发布说明](docs/V0.1.4_RELEASE_NOTES.md)、[v0.1.4 验证记录](docs/V0.1.4_VALIDATION.md)、[v0.1.3 架构基线](docs/V0.1.3_ARCHITECTURE.md)和[发布验证指南](docs/RELEASE_VERIFICATION.md)。
 
 ## 下载与安装
 
 如需获取固定且经过复核的版本，请打开 [Releases](../../releases)，下载名称类似 `WinIR-Collector-vX.Y.Z.zip` 的版本化压缩包。压缩包包含采集脚本和离线采集所需的文档。自动生成的 **Source code** 压缩包是面向开发者的仓库快照；普通使用者应优先选择版本化 ZIP。
 
-解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机前，应使用 `tools\Verify-WinIRRelease.ps1` 验证 ZIP 与 `SHA256SUMS`；若该次 Release 明确提供 GitHub Actions 产物证明，联网时还应验证。GitHub 不向个人账户名下的私有仓库提供 artifact attestation，因此私有 v0.1.3 没有该证明。默认托管发布不需要 SSH 私钥；若维护者选择提供可选 SSH 签名，则应使用独立取得的 allowed-signers 文件验证。来自同一不可信下载位置的哈希只能发现损坏，不能独立认证发布者。
+解压后，从 PowerShell 运行 `Invoke-WinIRCollector.ps1`。将发布物传到取证主机前，应使用 `tools\Verify-WinIRRelease.ps1` 验证 ZIP 与 `SHA256SUMS`；若该次 Release 明确提供 GitHub Actions 产物证明，联网时还应验证。GitHub 不向个人账户名下的私有仓库提供 artifact attestation，因此私有 v0.1.4 没有该证明。默认托管发布不需要 SSH 私钥；若维护者选择提供可选 SSH 签名，则应使用独立取得的 allowed-signers 文件验证。来自同一不可信下载位置的哈希只能发现损坏，不能独立认证发布者。
 
 ## 项目状态与开源准备
 
@@ -25,7 +25,8 @@ WinIR Collector 目前是私有的版本化发布，采用 [Apache License 2.0](
 - 安全问题报告：[SECURITY.md](SECURITY.md)
 - 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
-- v0.1.3 发布说明：[docs/V0.1.3_RELEASE_NOTES.md](docs/V0.1.3_RELEASE_NOTES.md)
+- v0.1.4 发布说明：[docs/V0.1.4_RELEASE_NOTES.md](docs/V0.1.4_RELEASE_NOTES.md)
+- v0.1.4 验证记录：[docs/V0.1.4_VALIDATION.md](docs/V0.1.4_VALIDATION.md)
 - 公开发布清单：[docs/OPEN_SOURCE_RELEASE_CHECKLIST.md](docs/OPEN_SOURCE_RELEASE_CHECKLIST.md)
 - 公开发布审计：[docs/V0.1.3_PUBLICATION_AUDIT.md](docs/V0.1.3_PUBLICATION_AUDIT.md)
 - English documentation：[README.md](README.md)
@@ -111,7 +112,7 @@ WinIR Collector 目前是私有的版本化发布，采用 [Apache License 2.0](
 - 使用 64 位 Windows PowerShell 5.1 或更高版本；
 - 使用管理员权限；
 - 兼容目标为 64 位 Windows 10 1809/build 17763 或更高版本、Windows 11，以及 Windows Server 2019/2022/2025；每项能力仍会独立探测并写入包中；
-- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E；v0.1.4 开发期间又在 Windows Server 2022 Standard build 20348 完成真实管理员 Deep E2E，证据包、离线分析、阶段、错误与清理门禁均通过。当前只剩 Windows 11 计划补做真实管理员 E2E；Server 2019/2025 仍是兼容目标，但不安排真实 E2E；
+- v0.1.3 已在 Windows 10 Pro build 19045 完成真实管理员 E2E。v0.1.4 又在 Windows Server 2022 Standard build 20348 和 Windows 11 Home build 26200 完成真实管理员 Deep E2E：Server 2022 harness 通过；Windows 11 的 14 个已请求阶段、证据包验证、离线分析和清理全部完成，但仍有 1 条内部采集错误，因此如实保留 `PARTIAL`。Server 2019/2025 仍是兼容目标，但不安排真实 E2E；
 - 优先输出到 NTFS/exFAT 外置取证盘；
 - 先采集、后查杀；不要在采集前重启或运行样本；
 - 脚本默认拒绝 UNC、映射驱动器、重解析点路径和系统盘输出。

@@ -39,7 +39,7 @@ foreach ($requiredModule in @($packageModulePath, $analysisModulePath)) {
     Import-Module $requiredModule -Force -ErrorAction Stop
 }
 
-$AnalyzerVersion = '0.1.3'
+$AnalyzerVersion = '0.1.4'
 $resolvedZipPath = [IO.Path]::GetFullPath($ZipPath)
 if (-not (Test-Path -LiteralPath $resolvedZipPath -PathType Leaf)) {
     throw "Evidence ZIP is missing: $resolvedZipPath"
